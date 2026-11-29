@@ -308,6 +308,10 @@ button.row:hover{background:var(--fill2)}
 .plan-ic{background:var(--fill);color:var(--fg2)}
 .plan-ic svg{width:17px;height:17px}
 .plan-col{padding:16px}
+.plan-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;color:var(--fg2)}
+.plan-nav .mini{font-size:20px;font-weight:600;color:var(--accent)}
+.plan-nav .mini:disabled{opacity:.35}
+.plan-day select{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:16px;text-align:right;color:var(--fg);padding:14px 0;outline:none}
 .plan-h{display:flex;gap:12px;align-items:center;margin-bottom:10px}
 .plan-h h2{margin:0;font-size:18px}
 .pl-row{border-top:.5px solid var(--sep)}
@@ -977,7 +981,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795984472' || 0;
+const BUILD = +'1795984764' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2057,8 +2061,21 @@ function forecastCard(){
 
 /* ================= plan du mois : quoi garder, quoi provisionner, par compte ================= */
 /** Colonnes : Commun, chaque membre en privé, et en pro s'il a une activité. Seul : Privé et Pro. */
-function planColumns(){
-  const P = people(), act = state.lines.filter(isActive), t = today0(), ms = new Date(t.getFullYear(), t.getMonth(), 1), me = new Date(t.getFullYear(), t.getMonth() + 1, 1);
+/** Jour où commence le mois budgétaire : réglé par l'utilisateur, sinon le jour du premier salaire, sinon le 1er. */
+const payday = () => { const o = +ls.get('bf.payday', 0); if(o >= 1 && o <= 28) return o;
+  const ds = state.lines.filter(l => l.kind === 'income' && l.cat === 'salaire' && isActive(l) && validDate(l.due)).map(l => parseDate(l.due).getDate());
+  return ds.length ? Math.min(28, Math.min(...ds)) : 1; };
+/** Période budgétaire (d'un salaire à l'autre). off = 0 : période en cours, 1 : suivante… Nommée d'après le mois qu'elle finance. */
+function budgetPeriod(off = 0){
+  const t = today0(), D = payday(); let y = t.getFullYear(), m = t.getMonth();
+  if(t.getDate() < D) m--; m += off;
+  const start = dayIn(y, m, D), end = dayIn(y, m + 1, D), last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
+  const named = D > 15 ? new Date(y, m + 1, 1) : new Date(y, m, 1);
+  return { start, end, last, D, month: named.getMonth(), year: named.getFullYear(), calendar: D === 1 };
+}
+const periodText = p => p.calendar ? `${MONTHS_CAP(p.month)} ${p.year}` : `du ${p.start.getDate()} ${MONTHS[p.start.getMonth()]} au ${p.last.getDate()} ${MONTHS[p.last.getMonth()]}`;
+function planColumns(off = 0){
+  const per = budgetPeriod(off), P = people(), act = state.lines.filter(isActive), t = today0(), ms = per.start, me = per.end;
   const multi = P.length >= 2, cols = [];
   const proOwners = P.filter(u => act.some(l => whoOf(l) === u && l.kind === 'income' && proPart(l) > 0));
   const proOf = u => l => whoOf(l) === u || (!whoOf(l) && proOwners.length === 1 && proOwners[0] === u);
@@ -2081,7 +2098,7 @@ function planColumns(){
       const inMonth = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
       if(l.kind === 'income'){ const a = inMonth() * f; if(a) r.inc.push({ l, a }); return; }
       if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inMonth()) * f; if(a) r.save.push({ l, a }); return; }
-      if(isProvision(l)){ const st = provisionState(l); if(st.needed > 0.005) r.prov.push({ l, a: st.needed * f, smooth: st.smooth * f, late: st.status === 'late' });
+      if(isProvision(l)){ const st = provisionState(l), need = off === 0 ? st.needed : st.smooth; if(need > 0.005) r.prov.push({ l, a: need * f, smooth: st.smooth * f, late: off === 0 && st.status === 'late' });
         (occurrences(l, ms, me) || []).forEach(d => r.reserve.push({ l, a:(+l.amount || 0) * f, d })); return; }
       const a = inMonth() * f; if(a) r.cur.push({ l, a });
     });
@@ -2094,23 +2111,30 @@ function planColumns(){
     }
     c.left = c.inc + c.pot - c.cur - c.prov - c.save - c.tax;
   });
-  return { cols, month: t.getMonth(), year: t.getFullYear(), multi };
+  return { cols, month: per.month, year: per.year, multi, per };
 }
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
 const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
 function planCard(){
   if(!state.lines.length) return '';
-  const { cols, month } = planColumns();
+  const { cols, month, per } = planColumns();
   return `<a class="card plan-mini press" href="#plan" style="text-decoration:none;color:inherit;display:block">
     <div class="card-h"><h2>Plan de ${MONTHS_L[month]}</h2><span class="link">Voir le plan ›</span></div>
+    ${per.calendar ? '' : `<div class="muted small" style="margin:-6px 0 10px">${periodText(per)}, d'un salaire à l'autre</div>`}
     <div class="plan-mini-rows">${cols.map(c => `<div class="pm-row">${planAvatar(c)}<span class="grow"><b>${planName(c)}</b><span class="muted small">Garder ${eur(c.cur, 0)} · Provisionner ${eur(c.prov, 0)}</span></span><span class="num pm-left" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}<small>reste</small></span></div>`).join('')}</div></a>`;
 }
 function viewPlan(){
-  const { cols, month, year, multi } = planColumns();
+  const off = Math.max(-1, Math.min(3, state.planOff || 0)), { cols, month, year, multi, per } = planColumns(off);
   const item = (x, extra = '') => `<div class="pl-i"><span>${esc(x.l.label)}${x.d ? ` · ${x.d.getDate()} ${MONTHS[x.d.getMonth()]}` : ''}${extra}</span><b class="num">${eur(x.a)}</b></div>`;
   const block = (sign, label, total, items, hint, open) => `<details class="pl-row"${open ? ' open' : ''}><summary><span class="pl-sign ${sign === '+' ? 'in' : 'out'}">${sign}</span><span class="grow">${label}${hint ? `<small>${hint}</small>` : ''}</span><b class="num">${eur(total, 0)}</b>${items && items.length ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${items && items.length ? `<div class="pl-items">${items}</div>` : ''}</details>`;
-  return `${header(`${MONTHS_CAP(month)} ${year}`, 'Plan du mois', false)}<div class="stack plan">
-    <div class="jet-say">${jet('reflechit', 76)}<div class="jet-bubble">Comment lire ce plan ?<small>Pour chaque compte : ce qui rentre ce mois-ci, <b>ce qu'il faut garder</b> pour les dépenses du mois, et <b>ce qu'il faut mettre en provision</b> pour les dépenses irrégulières. Une facture annuelle ne compte jamais deux fois : chaque mois tu mets sa part de côté, et le mois où elle tombe, <b>c'est ta réserve qui la paie</b>.</small></div></div>
+  const D = per.D, auto = !(+ls.get('bf.payday', 0));
+  return `${header(per.calendar ? `${year}` : periodText(per), `Plan de ${MONTHS_L[month]}`, false)}<div class="stack plan">
+    <div class="plan-nav"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Période précédente">‹</button>
+      <span>${off === 0 ? 'Période en cours' : off > 0 ? 'Prochainement' : 'Période précédente'}${off !== 0 ? ` · <button class="link" data-act="plan-off" data-d="${-off}">revenir à la période en cours</button>` : ''}</span>
+      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Période suivante">›</button></div>
+    <div class="field plan-day"><div class="frow"><span>Le mois commence le</span>
+      <select id="plan-day" aria-label="Jour de début du mois budgétaire"><option value="0"${auto ? ' selected' : ''}>${auto ? `${D} (jour du salaire)` : 'Automatique (jour du salaire)'}</option>${Array.from({ length:28 }, (_, i) => i + 1).map(d => `<option value="${d}"${!auto && d === D ? ' selected' : ''}>${d}${d === 1 ? ' (du 1er au 31)' : ''}</option>`).join('')}</select></div></div>
+    <div class="jet-say">${jet('reflechit', 76)}<div class="jet-bubble">Comment lire ce plan ?<small>Le mois budgétaire va d'un salaire à l'autre : le salaire reçu le ${D} finance le mois qui suit. Pour chaque compte : ce qui rentre, <b>ce qu'il faut garder</b> pour les dépenses du mois, et <b>ce qu'il faut mettre en provision</b> pour les dépenses irrégulières. Une facture annuelle ne compte jamais deux fois : chaque mois tu mets sa part de côté, et le mois où elle tombe, <b>c'est ta réserve qui la paie</b>.</small></div></div>
     ${cols.map(c => `<section class="card plan-col">
       <div class="plan-h">${planAvatar(c)}<div class="grow"><h2>${planName(c)}</h2><span class="muted small">${c.key === 'common' ? 'Dépenses partagées du foyer' : c.pro ? `Activité indépendante de ${esc(c.title)}` : multi ? `Revenus et dépenses attribués à ${esc(c.title)}` : c.sub}</span></div></div>
       ${block('+', 'Rentrées du mois', c.inc, c.r.inc.map(x => item(x)).join(''), '', false)}
@@ -2122,7 +2146,7 @@ function viewPlan(){
       <div class="pl-total"><span>${c.pro ? "Résultat net de l'activité" : 'Reste libre'}</span><b class="num" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}</b></div>
       ${c.r.reserve.length ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Payé par la réserve ce mois-ci</b> (ne sort pas du budget du mois) : ${c.r.reserve.map(x => `${esc(x.l.label)} ${eur(x.a, 0)} le ${x.d.getDate()}`).join(', ')}.</span></div>` : ''}
     </section>`).join('')}
-    <p class="muted small" style="margin:0 4px">Les dépenses courantes sans date (courses, carburant…) sont comptées pour un mois moyen. Le montant à provisionner comprend le rattrapage des provisions en retard ; une fois tes réserves à jour, il redescend au « rythme de croisière ».</p>
+    <p class="muted small" style="margin:0 4px">Les dépenses courantes sans date (courses, carburant…) sont comptées pour un mois moyen. ${off === 0 ? 'Le montant à provisionner comprend le rattrapage des provisions en retard ; une fois tes réserves à jour, il redescend au « rythme de croisière ».' : 'Pour une autre période, les provisions sont comptées à leur rythme de croisière.'}</p>
   </div>`;
 }
 
@@ -3064,6 +3088,7 @@ document.addEventListener('click', async e => {
     case 'chat-send': return sendChat();
     case 'be-tpl': openTpl(); return;
     case 'split-open': openSplit(); return;
+    case 'plan-off': state.planOff = Math.max(-1, Math.min(3, (state.planOff || 0) + +d.d)); render(); window.scrollTo({ top:0 }); return;
     case 'split-income': Store.saveSplit({ mode:'income' }); toast('Répartition selon les revenus'); return;
     case 'recap-month': openMonthRecap(+d.y, +d.m); return;
     case 'recap-year': openYearRecap(+d.y); return;
@@ -3144,6 +3169,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('input', e => { if(['g-target','g-saved','g-date'].includes(e.target.id)) goalHint(); });
 document.addEventListener('change', e => { if(e.target.id === 'g-date') goalHint(); });
+document.addEventListener('change', e => { if(e.target.id !== 'plan-day') return; ls.set('bf.payday', +e.target.value || 0); state.planOff = 0; render(); toast(+e.target.value ? `Le mois commence le ${e.target.value}` : 'Début du mois : jour du salaire'); });
 document.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.id === 'g-add'){ e.preventDefault(); saveGoalAdd(); } });
 document.addEventListener('input', e => { const u = e.target.dataset && e.target.dataset.spu; if(!u || !splitSheet) return;
   splitSheet.shares[u] = e.target.value; const t = sum(people(), x => +splitSheet.shares[x] || 0), el = $('#sp-tot');
