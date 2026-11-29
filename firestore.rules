@@ -6,6 +6,7 @@ rules_version = '2';
 // households/{hid}             (+ split : partage du pot commun, balances : soldes de compte saisis)
 // households/{hid}/payments/{id} échéances marquées payées (montant réel)
 // households/{hid}/goals/{id}  objectifs d'épargne
+// households/{hid}/deposits/{id} mises de côté « C'est fait » (une par mois et par compte, jamais deux)
 // households/{hid}/lines/{id}  lignes de budget (who : membre concerné, absent = commun)
 // users/{uid}                  { householdId, notify } : le foyer de chaque compte et ses réglages de rappels
 // users/{uid}/devices/{id}     appareils abonnés aux notifications (Web Push)
@@ -90,6 +91,14 @@ service cloud.firestore {
         allow create, update: if isMember(hid) && validPayment(request.resource.data);
       }
 
+      // ---------- mises de côté du mois (« C'est fait ») ----------
+      // Création seulement : une seconde mise de côté pour le même mois et le même compte est refusée.
+      match /deposits/{did} {
+        allow read, delete: if isMember(hid);
+        allow create: if isMember(hid) && validDeposit(request.resource.data);
+        allow update: if false;
+      }
+
       // ---------- objectifs d'épargne ----------
       match /goals/{gid} {
         allow read, delete: if isMember(hid);
@@ -134,13 +143,23 @@ service cloud.firestore {
     }
 
     function validPayment(p) {
-      return p.keys().hasOnly(['line', 'date', 'amount', 'part', 'by', 'at'])
+      return p.keys().hasOnly(['line', 'date', 'amount', 'part', 'taken', 'by', 'at'])
+        && (!('taken' in p) || ((p.taken is int || p.taken is float) && p.taken >= 0 && p.taken < 10000000))
         && p.line is string && p.line.size() > 0 && p.line.size() <= 60
         && p.date is string && p.date.size() == 10
         && (p.amount is int || p.amount is float) && p.amount >= 0 && p.amount < 10000000
         && (!('part' in p) || (p.part is int && p.part >= 0 && p.part < 12))
         && p.by == me()
         && (p.at is int || p.at is float);
+    }
+
+    function validDeposit(d) {
+      return d.keys().hasOnly(['period', 'col', 'items', 'by', 'at'])
+        && d.period is string && d.period.size() == 10
+        && d.col is string && d.col.size() <= 140
+        && d.items is map && d.items.size() <= 80
+        && d.by == me()
+        && (d.at is int || d.at is float);
     }
 
     function validGoal(g) {

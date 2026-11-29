@@ -334,3 +334,17 @@ test("objectifs d'épargne : membre seulement, valeurs bornées", async () => {
   await assertFails(setDoc(doc(as('A'), 'households/h1/goals/g3'), { ...g, hack: 1 }));
   await assertFails(setDoc(doc(as('Q'), 'households/h1/goals/g4'), g));
 });
+
+/* ---------- mises de côté synchronisées ---------- */
+test("« C'est fait » : une seule mise de côté par mois et par compte", async () => {
+  const dep = { period: '2026-11-28', col: 'common', items: { l1: 62.5 }, by: 'A', at: 1 };
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/deposits/2026-11-28_common'), dep));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/deposits/2026-11-28_common'), dep));   // déjà faite : refusée
+  await assertFails(setDoc(doc(as('A'), 'households/h1/deposits/x'), { ...dep, by: 'B' }));
+  await assertFails(setDoc(doc(as('Q'), 'households/h1/deposits/y'), { ...dep, by: 'Q' }));
+  await assertSucceeds(deleteDoc(doc(as('A'), 'households/h1/deposits/2026-11-28_common')));
+});
+test('paiement : montant pris sur la provision enregistré', async () => {
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/payments/l1_2027-03-01'), { line: 'l1', date: '2027-03-01', amount: 890, taken: 400, by: 'A', at: 1 }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/payments/l1_2027-03-02'), { line: 'l1', date: '2027-03-02', amount: 890, taken: -1, by: 'A', at: 1 }));
+});
