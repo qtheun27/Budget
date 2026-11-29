@@ -282,6 +282,35 @@ button.row:hover{background:var(--fill2)}
 .pd-l{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--fg2);padding:2px 0}
 .pd-l b{color:var(--fg);font-weight:600}
 .pd-l.strong{border-top:.5px solid var(--sep);margin-top:4px;padding-top:6px;color:var(--fg);font-weight:600}
+.plan-mini-rows{display:flex;flex-direction:column;gap:10px}
+.pm-row{display:flex;align-items:center;gap:12px}
+.pm-row .grow{flex:1;min-width:0;display:flex;flex-direction:column}
+.pm-left{font-weight:700;font-size:17px;text-align:right;display:flex;flex-direction:column;align-items:flex-end}
+.pm-left small{font-size:11px;font-weight:500;color:var(--fg3)}
+.plan-ic{background:var(--fill);color:var(--fg2)}
+.plan-ic svg{width:17px;height:17px}
+.plan-col{padding:16px}
+.plan-h{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.plan-h h2{margin:0;font-size:18px}
+.pl-row{border-top:.5px solid var(--sep)}
+.pl-row summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:11px 0}
+.pl-row summary::-webkit-details-marker{display:none}
+.pl-row summary .grow{flex:1;min-width:0;display:flex;flex-direction:column;font-size:15px}
+.pl-row summary small{font-size:12.5px;color:var(--fg2)}
+.pl-row summary b{font-size:16px}
+.pl-row summary .chev{transition:transform .2s;color:var(--fg3)}
+.pl-row[open] summary .chev{transform:rotate(90deg)}
+.pl-sign{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:700;flex:none}
+.pl-sign.in{background:var(--green-soft);color:var(--green)}
+.pl-sign.out{background:var(--fill);color:var(--fg2)}
+.pl-items{padding:0 0 10px 34px;display:flex;flex-direction:column;gap:4px}
+.pl-i{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--fg2)}
+.pl-i b{color:var(--fg);font-weight:550}
+.pl-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid var(--fg);padding-top:12px;margin-top:2px;font-weight:650}
+.pl-total b{font-size:22px}
+.pl-reserve{display:flex;gap:8px;align-items:flex-start;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--fill2);font-size:13px;color:var(--fg2)}
+.pl-reserve svg{width:18px;height:18px;flex:none;color:var(--accent);margin-top:1px}
+.pl-reserve b{color:var(--fg)}
 .pot-rows{display:flex;flex-direction:column;gap:10px}
 .pot-row{display:flex;align-items:center;gap:12px}
 .pot-row .grow{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -1365,7 +1394,7 @@ let lastPeriodRender = state.period, lastScopeRender = 'all';
 
 function renderNav(){
   const cur = state.route;
-  $('#nav').innerHTML = ROUTES.map(r=>`<a href="#${r.id}" ${r.id===cur || (r.id==='foyer' && ['categories','admin','aide','support'].includes(cur))?'aria-current="page"':''}>${ic(r.icon)}<span>${r.label}</span>${r.id==='foyer' && unreadCount() ? `<em class="nbadge">${unreadCount()}</em>` : ''}</a>`).join('');
+  $('#nav').innerHTML = ROUTES.map(r=>`<a href="#${r.id}" ${r.id===cur || (r.id==='accueil' && cur==='plan') || (r.id==='foyer' && ['categories','admin','aide','support'].includes(cur))?'aria-current="page"':''}>${ic(r.icon)}<span>${r.label}</span>${r.id==='foyer' && unreadCount() ? `<em class="nbadge">${unreadCount()}</em>` : ''}</a>`).join('');
   const mb = document.querySelector('.ph .m-only'); if(mb){ mb.classList.toggle('dotted', unreadCount() > 0); }
   const t = ROUTES.slice(0,4).map(r=>`<a class="tab press" href="#${r.id}" ${r.id===cur?'aria-current="page"':''}>${ic(r.icon)}<span>${r.label}</span></a>`);
   t.splice(2,0,`<button class="tab-add press" data-act="new" aria-label="Nouvelle ligne">${ic('plus',2.4)}</button>`);
@@ -1499,6 +1528,7 @@ function viewHome(){
         <div class="legend">${segs.map(s=>`<span><i class="dot" style="background:${s.c}"></i>${s.l} <b class="num">${eur(s.v)}</b></span>`).join('')}</div>
       </section>
       ${jetTip(T, up)}
+      ${planCard()}
       <div class="kpis${anim}">
         <div class="kpi"><div class="kpi-l">${isPro?'Revenus pro':'Revenus'}</div><div class="kpi-v num" style="color:var(--green)">${eur(T.income,0)}</div></div>
         <div class="kpi"><div class="kpi-l">${isPro?'Frais pro':'Dépenses'}</div><div class="kpi-v num">${eur(isPro ? T.spend + T.savings : T.spend,0)}</div></div>
@@ -1674,6 +1704,7 @@ function viewProvisions(){
     <div class="hero-l">À verser ce mois-ci sur ton compte provisions${scopeNow()==='pro' ? ' pro' : ''}</div>
     <div class="big num">${eurBig(need)}</div>
     <div class="muted small">Rythme de croisière : ${eur(smooth)} / mois une fois tes réserves à jour.</div>
+    <p class="muted small" style="margin:8px 0 0">Ce montant ne s'ajoute pas à tes dépenses : c'est la part du mois de tes dépenses irrégulières, mise de côté pour payer chaque facture le jour où elle tombe. <a class="link" href="#plan">Voir le plan du mois</a></p>
     <div class="prog ${saved>=target?'good':''}" style="margin-top:16px;height:10px"><span style="width:${target?saved/target*100:0}%"></span></div>
     <div class="prog-l" style="margin-top:8px"><span>Déjà provisionné <b class="num">${eur(saved,0)}</b></span><span>Objectif <b class="num">${eur(target,0)}</b></span></div>
   </section>
@@ -2004,6 +2035,77 @@ function forecastCard(){
       <div><span class="muted small">Dans 3 mois</span><b class="num">${eur(fc.end, 0)}</b></div></div>
     <p class="muted small" style="margin:10px 0 0">${neg ? `Attention : ${balWhere()} passerait sous zéro le ${dueText(fc.minDate)}. Prévois au moins ${eur(-fc.min + 100, 0)} de marge.` : fc.age > 10 ? `Solde saisi il y a ${fc.age} jours : mets-le à jour pour une prévision précise.` : `Échéances datées à leur jour, dépenses courantes réparties au quotidien.${fc.transfer ? ` Virement ${whoNow() === 'common' ? 'des membres vers' : 'vers'} le compte commun compris : ${eur(fc.transfer.amt, 0)} le ${fc.transfer.day} du mois.` : ''}`}</p>
   </section>`;
+}
+
+/* ================= plan du mois : quoi garder, quoi provisionner, par compte ================= */
+/** Colonnes : Commun, chaque membre en privé, et en pro s'il a une activité. Seul : Privé et Pro. */
+function planColumns(){
+  const P = people(), act = state.lines.filter(isActive), t = today0(), ms = new Date(t.getFullYear(), t.getMonth(), 1), me = new Date(t.getFullYear(), t.getMonth() + 1, 1);
+  const multi = P.length >= 2, cols = [];
+  const proOwners = P.filter(u => act.some(l => whoOf(l) === u && l.kind === 'income' && proPart(l) > 0));
+  const proOf = u => l => whoOf(l) === u || (!whoOf(l) && proOwners.length === 1 && proOwners[0] === u);
+  if(multi){
+    cols.push({ key:'common', title:'Commun', sub:'Compte commun', icon:'users', f: l => !whoOf(l) ? 1 - proPart(l) : 0 });
+    P.forEach(u => {
+      cols.push({ key:u, uid:u, title:firstName(u), sub:'Privé', f: l => whoOf(l) === u ? 1 - proPart(l) : 0 });
+      const mine = proOf(u);
+      if(act.some(l => proPart(l) > 0 && mine(l))) cols.push({ key:u + ':pro', uid:u, title:firstName(u), sub:'Pro', pro:true, f: l => mine(l) ? proPart(l) : 0 });
+    });
+  } else {
+    cols.push({ key:'private', title:'Privé', sub:'Ton budget', icon:'house', f: l => 1 - proPart(l) });
+    if(act.some(l => proPart(l) > 0)) cols.push({ key:'pro', title:'Pro', sub:'Ton activité', icon:'case', pro:true, f: l => proPart(l) });
+  }
+  const pc = multi ? potCommun() : null;
+  cols.forEach(c => {
+    const r = { inc:[], cur:[], prov:[], save:[], reserve:[] };
+    act.forEach(l => {
+      const f = c.f(l); if(!(f > 0)) return;
+      const inMonth = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
+      if(l.kind === 'income'){ const a = inMonth() * f; if(a) r.inc.push({ l, a }); return; }
+      if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inMonth()) * f; if(a) r.save.push({ l, a }); return; }
+      if(isProvision(l)){ const st = provisionState(l); if(st.needed > 0.005) r.prov.push({ l, a: st.needed * f, smooth: st.smooth * f, late: st.status === 'late' });
+        (occurrences(l, ms, me) || []).forEach(d => r.reserve.push({ l, a:(+l.amount || 0) * f, d })); return; }
+      const a = inMonth() * f; if(a) r.cur.push({ l, a });
+    });
+    Object.assign(c, { r, inc: sum(r.inc, x => x.a), cur: sum(r.cur, x => x.a), prov: sum(r.prov, x => x.a), provSmooth: sum(r.prov, x => Math.min(x.a, x.smooth)), save: sum(r.save, x => x.a), reserveTot: sum(r.reserve, x => x.a), pot:0, tax:0 });
+    if(pc && !c.pro){ if(c.key === 'common') c.pot = sum(pc.rows, x => x.amount); else { const row = pc.rows.find(x => x.uid === c.uid); c.pot = row ? -row.amount : 0; } }
+    if(c.pro){ // impôt et cotisations sur le résultat de l'activité (estimation indicative)
+      const lines = act.filter(l => c.f(l) > 0), Rm = sum(lines, l => (l.kind === 'income' ? 1 : -1) * yearlyRaw(l) * c.f(l) / 12);
+      const hasCotis = lines.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
+      c.tax = Rm > 0 ? (hasCotis ? Rm * 0.4 : Rm * 0.205 + Rm * 0.795 * 0.4) : 0;
+    }
+    c.left = c.inc + c.pot - c.cur - c.prov - c.save - c.tax;
+  });
+  return { cols, month: t.getMonth(), year: t.getFullYear(), multi };
+}
+const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
+const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
+function planCard(){
+  if(!state.lines.length) return '';
+  const { cols, month } = planColumns();
+  return `<a class="card plan-mini press" href="#plan" style="text-decoration:none;color:inherit;display:block">
+    <div class="card-h"><h2>Plan de ${MONTHS_L[month]}</h2><span class="link">Voir le plan ›</span></div>
+    <div class="plan-mini-rows">${cols.map(c => `<div class="pm-row">${planAvatar(c)}<span class="grow"><b>${planName(c)}</b><span class="muted small">Garder ${eur(c.cur, 0)} · Provisionner ${eur(c.prov, 0)}</span></span><span class="num pm-left" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}<small>reste</small></span></div>`).join('')}</div></a>`;
+}
+function viewPlan(){
+  const { cols, month, year, multi } = planColumns();
+  const item = (x, extra = '') => `<div class="pl-i"><span>${esc(x.l.label)}${x.d ? ` · ${x.d.getDate()} ${MONTHS[x.d.getMonth()]}` : ''}${extra}</span><b class="num">${eur(x.a)}</b></div>`;
+  const block = (sign, label, total, items, hint, open) => `<details class="pl-row"${open ? ' open' : ''}><summary><span class="pl-sign ${sign === '+' ? 'in' : 'out'}">${sign}</span><span class="grow">${label}${hint ? `<small>${hint}</small>` : ''}</span><b class="num">${eur(total, 0)}</b>${items && items.length ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${items && items.length ? `<div class="pl-items">${items}</div>` : ''}</details>`;
+  return `${header(`${MONTHS_CAP(month)} ${year}`, 'Plan du mois', false)}<div class="stack plan">
+    <div class="jet-say">${jet('reflechit', 76)}<div class="jet-bubble">Comment lire ce plan ?<small>Pour chaque compte : ce qui rentre ce mois-ci, <b>ce qu'il faut garder</b> pour les dépenses du mois, et <b>ce qu'il faut mettre en provision</b> pour les dépenses irrégulières. Une facture annuelle ne compte jamais deux fois : chaque mois tu mets sa part de côté, et le mois où elle tombe, <b>c'est ta réserve qui la paie</b>.</small></div></div>
+    ${cols.map(c => `<section class="card plan-col">
+      <div class="plan-h">${planAvatar(c)}<div class="grow"><h2>${planName(c)}</h2><span class="muted small">${c.key === 'common' ? 'Dépenses partagées du foyer' : c.pro ? `Activité indépendante de ${esc(c.title)}` : multi ? `Revenus et dépenses attribués à ${esc(c.title)}` : c.sub}</span></div></div>
+      ${block('+', 'Rentrées du mois', c.inc, c.r.inc.map(x => item(x)).join(''), '', false)}
+      ${c.pot > 0 ? block('+', 'Versements au pot commun', c.pot, '', 'Ce que chacun verse ce mois-ci', false) : c.pot < 0 ? block('−', 'Versement au pot commun', -c.pot, '', 'À virer sur le compte commun', false) : ''}
+      ${block('−', 'À garder pour les dépenses du mois', c.cur, c.r.cur.sort((a,b) => b.a - a.a).map(x => item(x)).join(''), c.pro ? 'Frais pro qui tombent ce mois-ci' : 'Loyer ou crédit, énergie, courses, abonnements…', false)}
+      ${c.prov ? block('−', 'À mettre en provision', c.prov, c.r.prov.sort((a,b) => b.a - a.a).map(x => item(x, x.late ? ' <span class="pill warn" style="height:18px;font-size:11px">rattrapage</span>' : '')).join(''), c.prov - c.provSmooth > 1 ? `Part du mois des dépenses irrégulières, dont ${eur(c.prov - c.provSmooth, 0)} de rattrapage (réserves pas encore à jour)` : 'Part du mois des dépenses irrégulières', false) : ''}
+      ${c.save ? block('−', 'Épargne', c.save, c.r.save.map(x => item(x)).join(''), '', false) : ''}
+      ${c.tax ? block('−', 'Impôt et cotisations à prévoir', c.tax, '', 'Estimation indicative sur le résultat', false) : ''}
+      <div class="pl-total"><span>${c.pro ? "Résultat net de l'activité" : 'Reste libre'}</span><b class="num" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}</b></div>
+      ${c.r.reserve.length ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Payé par la réserve ce mois-ci</b> (ne sort pas du budget du mois) : ${c.r.reserve.map(x => `${esc(x.l.label)} ${eur(x.a, 0)} le ${x.d.getDate()}`).join(', ')}.</span></div>` : ''}
+    </section>`).join('')}
+    <p class="muted small" style="margin:0 4px">Les dépenses courantes sans date (courses, carburant…) sont comptées pour un mois moyen. Le montant à provisionner comprend le rattrapage des provisions en retard ; une fois tes réserves à jour, il redescend au « rythme de croisière ».</p>
+  </div>`;
 }
 
 /* ================= bilans du mois et de l'année ================= */
@@ -2633,7 +2735,7 @@ function render(){
   if(state.mode==='onboard'){ main.innerHTML = viewOnboard(); return; }
   if(state.mode==='loading' || state.mode==='cloud-wait'){ main.innerHTML = loading(); return; }
   if(state.mode==='error'){ main.innerHTML = `${header('Erreur', 'Budget', false)}<div class="card empty"><h2>Le budget partagé est indisponible</h2><p>L'accès a peut-être changé. Recharge la page ou demande à la personne qui l'a partagé de vérifier ton accès.</p></div>`; return; }
-  const v = {accueil:viewHome, budget:viewBudget, echeancier:viewTimeline, provisions:viewProvisions, foyer:viewFoyer, categories:viewCategories, admin:viewAdmin, aide:viewHelp, support:viewSupport}[state.route] || viewHome;
+  const v = {accueil:viewHome, budget:viewBudget, echeancier:viewTimeline, provisions:viewProvisions, foyer:viewFoyer, categories:viewCategories, admin:viewAdmin, aide:viewHelp, support:viewSupport, plan:viewPlan}[state.route] || viewHome;
   main.innerHTML = v();
   const bn = appBanners(); if(bn){ const ph = main.querySelector('header.ph'); ph ? ph.insertAdjacentHTML('afterend', bn) : main.insertAdjacentHTML('afterbegin', bn); }
   lastPeriodRender = state.period; lastScopeRender = scopeNow()+whoNow();
@@ -2850,7 +2952,7 @@ function setPeriod(p){ if(!PERIODS[p] || p===state.period) return; state.period 
 function route(){
   const h = location.hash.replace('#','');
   const sup = /^support\/([\w-]{6,128})$/.exec(h);
-  state.route = sup && isAdmin() ? 'support' : ROUTES.some(r=>r.id===h) || h==='categories' || h==='aide' || (h==='admin' && isAdmin()) ? h : 'accueil';
+  state.route = sup && isAdmin() ? 'support' : ROUTES.some(r=>r.id===h) || h==='categories' || h==='aide' || h==='plan' || (h==='admin' && isAdmin()) ? h : 'accueil';
   if(F && state.user && (state.route==='aide' || state.route==='support')) Store.openChat(state.route==='aide' ? state.user.uid : sup[1]); else if(F) Store.closeChat();
   state.chat.draft = '';
   if(state.route==='admin' && !state.admin) loadAdmin();
