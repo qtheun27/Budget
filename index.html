@@ -342,6 +342,15 @@ button.row:hover{background:var(--fill2)}
 .bal-r span{font-size:12.5px;color:var(--fg2)}
 .bal-r b{font-size:22px;color:var(--green)}
 .bal-r.bad{background:var(--red-soft)}.bal-r.bad b{color:var(--red)}
+.yp-sum{font-size:13px;background:var(--green-soft);border-radius:10px;padding:8px 10px;margin-top:10px}
+.yp-l{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:6px 0}.yp-l svg{width:15px;height:15px;flex:none;margin-top:3px;color:var(--accent)}
+.yp-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;height:120px;margin-top:14px}
+.yp-b{display:grid;grid-template-rows:1fr 1fr auto;justify-items:center;height:100%;min-width:0}
+.yp-b em{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;width:100%;border-bottom:1px solid var(--sep)}
+.yp-b em.dn{justify-content:flex-start;border-bottom:0;margin-bottom:4px}
+.yp-b i{display:block;width:100%;max-width:22px;border-radius:4px 4px 0 0;background:var(--green)}
+.yp-b em.dn i{border-radius:0 0 4px 4px}
+.yp-b.neg i{background:var(--red)}.yp-b span{font-size:10px;color:var(--fg2)}.yp-b.now span{color:var(--fg);font-weight:700}
 .bal-warn{font-size:13px;background:var(--orange-soft);border-radius:10px;padding:8px 10px}
 .bal-late{display:flex;flex-direction:column;gap:6px;font-size:13.5px;background:var(--red-soft);border-radius:12px;padding:10px 12px}
 .bal-late>span{color:var(--fg2)}
@@ -1071,7 +1080,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795990217' || 0;
+const BUILD = +'1795990571' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1685,6 +1694,7 @@ function viewHome(){
     <div class="col">
       ${jetTip(T, up)}
       ${planCard()}
+      ${yearCard()}
       <section>
         <div class="card-h" style="padding:0 4px;margin:4px 0 8px"><h2>Prochaines échéances</h2><a class="link" href="#echeancier">Échéancier</a></div>
         <div class="list">${up.length ? up.map(({l,d,amt,part})=>`<button class="row press row-pay" data-edit="${esc(l.id)}">
@@ -2325,6 +2335,57 @@ function balanceHTML(bal){
       ${bal.late.map(x => `<div class="bal-m">${ic('chev', 2.4)}<span>${esc(x.l.label)} : <b class="num">${eur(x.a, 0)}</b> le ${x.d.getDate()} ${MONTHS[x.d.getMonth()]} · ${x.c.key === 'common' ? 'compte commun' : `${esc(firstName(x.c.uid || ''))} ${x.c.pro ? 'pro' : 'privé'}`}</span></div>`).join('')}
       <span>À payer avec votre épargne ou la <a class="link" href="#provisions">réserve à constituer</a>. Reste du foyer après ce retard : <b class="num">${total - bal.lateTot < 0 ? '−' : ''}${eur(Math.abs(total - bal.lateTot), 0)}</b>.</span></div>` : ''}
   </div>`;
+}
+/** Stratégie sur 12 mois : ce qu'un mois confortable doit garder pour couvrir les mois difficiles qui suivent.
+    Résultat d'un mois = reste après provisions et pot commun, moins les provisions obligatoires en retard.
+    À garder ce mois-ci = le plus gros trou cumulé à venir (somme des mois suivants, mois par mois). */
+let yearCache = { k:'', v:null };
+function yearPlan(){
+  const k = [today0().toDateString(), state.lines.map(l => `${l.id}:${l.updatedAt || ''}:${l.saved || 0}`).join(), Object.keys(state.payments || {}).length, Object.keys(state.deposits || {}).length, JSON.stringify(state.meta.split || {})].join('|');
+  if(yearCache.k === k) return yearCache.v;
+  const pc = potCommun(), pct = u => { const r = pc && pc.rows.find(x => x.uid === u); return r ? r.pct : 1 / Math.max(1, people().length); };
+  const months = [];
+  for(let off = 0; off < 12; off++){
+    const P = planColumns(off), b = P.bal, by = {};
+    b.rest.forEach(r => { by[r.uid || 'all'] = r.a; });
+    b.late.forEach(x => { if(x.c.uid) by[x.c.uid] = (by[x.c.uid] || 0) - x.a;
+      else Object.keys(by).forEach(u => { by[u] -= x.a * (u === 'all' ? 1 : pct(u)); }); });
+    months.push({ off, month: P.month, year: P.year, by, tot: b.total - b.lateTot });
+  }
+  const who = Object.keys(months[0].by);
+  const plan = who.map(u => {
+    const r = months.map(m => m.by[u] || 0);
+    let cum = 0, keep = 0, until = null;
+    for(let j = 1; j < r.length; j++){ cum += r[j]; if(-cum > keep + 0.5){ keep = -cum; until = j; } }
+    const now = r[0], hard = until ? months.slice(1, until + 1).filter(m => (m.by[u] || 0) < -0.5) : [];
+    return { uid: u === 'all' ? null : u, now, keep, until, hard,
+      kept: Math.max(0, Math.min(now, keep)), free: Math.max(0, now - keep), fromSav: Math.max(0, keep - Math.max(0, now)) + Math.max(0, -now) };
+  });
+  return (yearCache = { k, v: { months, plan } }).v;
+}
+function yearCard(){
+  if(!state.lines.length) return '';
+  const Y = yearPlan(), { months, plan } = Y;
+  const mName = m => MONTHS_CAP(m.month);
+  const list = p => { const u = months[p.until]; return p.hard.length === 1 ? MONTHS_L[p.hard[0].month] : `les mois lourds jusqu'${/^[aeiouéè]/i.test(MONTHS_L[u.month]) ? 'en ' : 'en '}${MONTHS_L[u.month]}`; };
+  const line = p => {
+    const n = p.uid ? `<b>${esc(firstName(p.uid))}</b> : ` : '';
+    if(p.now < -0.5) return `${n}ce mois-ci il manque <b class="num">${eur(-p.now, 0)}</b>, à prendre sur l'épargne${p.keep > 0.5 ? `, et garder encore <b class="num">${eur(p.keep, 0)}</b> d'épargne pour ${list(p)}` : ''}.`;
+    if(p.keep < 0.5) return `${n}rien à garder pour la suite : les <b class="num">${eur(p.now, 0)}</b> qui restent ce mois-ci sont libres.`;
+    if(p.free > 0.5) return `${n}garde <b class="num">${eur(p.kept, 0)}</b> pour ${list(p)}. Vraiment libre : <b class="num">${eur(p.free, 0)}</b>.`;
+    return `${n}garde tout ce qui reste (<b class="num">${eur(p.kept, 0)}</b>) pour ${list(p)}${p.fromSav > 0.5 ? `, et il faudra encore <b class="num">${eur(p.fromSav, 0)}</b> d'épargne` : ''}. Rien de libre ce mois-ci.`;
+  };
+  const max = Math.max(1, ...months.map(m => Math.abs(m.tot)));
+  return `<section class="card yp">
+    <div class="card-h"><h2>Stratégie sur 12 mois</h2></div>
+    <p class="muted small" style="margin:0 0 10px">Un mois avec plus de revenus doit couvrir les mois lourds qui suivent. Voici ce qu'il faut garder de côté ce mois-ci :</p>
+    ${plan.map(p => `<div class="yp-l">${ic('chev', 2.4)}<span>${line(p)}</span></div>`).join('')}
+    <div class="yp-bars" role="img" aria-label="Résultat du foyer mois par mois">${months.map(m => `<div class="yp-b${m.tot < -0.5 ? ' neg' : ''}${m.off === 0 ? ' now' : ''}" title="${mName(m)} : ${m.tot < 0 ? '−' : '+'}${eur(Math.abs(m.tot), 0)}">
+      <em>${m.tot >= 0 ? `<i style="height:${Math.max(3, m.tot / max * 100)}%"></i>` : ''}</em><em class="dn">${m.tot < 0 ? `<i style="height:${Math.max(3, -m.tot / max * 100)}%"></i>` : ''}</em><span>${MONTHS[m.month].replace('.', '').slice(0, 4)}</span></div>`).join('')}</div>
+    <p class="muted small" style="margin:8px 0 0">Reste du foyer chaque mois, après provisions et retards. Au-dessus de la ligne : mois confortable. En dessous : mois à couvrir.</p>
+    ${(() => { const y = sum(months, m => m.tot), base = months.filter(m => m.off > 0).map(m => m.tot).sort((a, b) => a - b)[Math.floor((months.length - 1) / 2)];
+      return `<div class="${y < -0.5 ? 'bal-warn' : 'yp-sum'}">Sur 12 mois, le foyer finit à <b class="num">${y < 0 ? '−' : '+'}${eur(Math.abs(y), 0)}</b>.${y < -0.5 ? " Même en gardant les bons mois, l'année ne tient pas : il faut réduire des dépenses ou augmenter des revenus." : base < -0.5 ? ` Un mois ordinaire finit à <b class="num">−${eur(-base, 0)}</b> : ce sont les primes qui le comblent, d'où l'importance de les garder.` : ''}</div>`; })()}
+  </section>`;
 }
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
 const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
