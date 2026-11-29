@@ -885,6 +885,13 @@ function occurrences(l, start, end){
   const e = endDate(l);
   return e ? out.filter(x => x <= e) : out;
 }
+/** Provision vue selon les filtres : montants à la part privée ou pro de la ligne (f = 1 si la ligne compte entièrement). */
+function provView(l){
+  const f = shareOf(l), s = provisionState(l); if(f === 1) return { ...s, f };
+  const k = ['amount','saved','remaining','needed','smooth','expected'];
+  const o = { ...s, f }; k.forEach(x => { if(o[x] != null) o[x] = o[x] * f; }); return o;
+}
+const provLinesNow = () => state.lines.filter(l => isProvision(l) && isActive(l) && shareOf(l) > 0);
 function provisionState(l){
   const due = nextDue(l); const amount = +l.amount||0; const saved = Math.max(0, +l.saved||0);
   const days = due ? Math.max(0, daysBetween(today0(), due)) : null;
@@ -941,7 +948,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1794481658' || 0;
+const BUILD = +'1795983366' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1483,8 +1490,8 @@ function viewHome(){
   const R = 48, C = 2*Math.PI*R; let acc = 0;
   const arcs = exp.map(e => { const f = expTotal ? e.v/expTotal : 0; const gap = exp.length>1 ? 1.6 : 0; const len = Math.max(0, f*C - gap);
     const s = `<circle cx="60" cy="60" r="${R}" fill="none" stroke="${e.c.color}" stroke-width="14" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-acc}"/>`; acc += f*C; return s; }).join('');
-  const provLines = state.lines.filter(l => isProvision(l) && isActive(l) && whoMatch(l));
-  const provMonth = sum(provLines, l=>provisionState(l).needed);
+  const provLines = provLinesNow();
+  const provMonth = sum(provLines, l=>provView(l).needed);
   const late = provLines.filter(l=>provisionState(l).status==='late').length;
   const up = upcoming(5);
   const anim = (lastPeriodRender!==state.period || lastScopeRender!==scopeNow()+whoNow()) ? ' swap' : '';
@@ -1515,8 +1522,8 @@ function viewHome(){
         <div class="kpi"><div class="kpi-l">${isPro?'Frais pro':'Dépenses'}</div><div class="kpi-v num">${eur(isPro ? T.spend + T.savings : T.spend,0)}</div></div>
         <div class="kpi"><div class="kpi-l">${isPro?'Marge':'Épargne'}</div><div class="kpi-v num">${Math.round((isPro ? (T.income ? T.free/T.income : 0) : T.rate)*100)}&nbsp;%</div></div>
       </div>
-      ${whoNow()==='all' || whoNow()==='common' ? potCard() : ''}
-      ${goalsHomeCard()}
+      ${scopeNow() !== 'pro' && (whoNow()==='all' || whoNow()==='common') ? potCard() : ''}
+      ${scopeNow() !== 'pro' ? goalsHomeCard() : ''}
       ${PT ? `<section class="card pro-card"><div class="card-h"><h2>Activité complémentaire</h2><button class="link" data-scope="pro">Vue pro</button></div>
         <div class="kpis${anim}">
           <div class="kpi"><div class="kpi-l">Revenus</div><div class="kpi-v num" style="color:var(--green)">${eur(PT.income,0)}</div></div>
@@ -1672,17 +1679,17 @@ function viewTimeline(){
 }
 
 function viewProvisions(){
-  const L = state.lines.filter(l => isProvision(l) && isActive(l) && whoMatch(l)).map(l=>({l, s:provisionState(l)})).sort((a,b)=>(a.s.due||9e15)-(b.s.due||9e15));
+  const L = provLinesNow().map(l=>({l, s:provView(l)})).sort((a,b)=>(a.s.due||9e15)-(b.s.due||9e15));
   const need = sum(L, x=>x.s.needed), saved = sum(L,x=>x.s.saved), target = sum(L,x=>x.s.amount);
   const smooth = sum(L, x=>x.s.smooth);
   return `${header('Dépenses irrégulières et objectifs', 'Provisions', false)}
   ${exampleBanner()}
   ${filtersBlock()}
-  ${goalsSection()}
-  <div class="group-h" style="padding-top:14px"><span>Dépenses irrégulières lissées</span></div>
+  ${scopeNow() !== 'pro' ? goalsSection() : ''}
+  <div class="group-h" style="padding-top:14px"><span>Dépenses irrégulières lissées${scopeNow()==='pro' ? ' · part pro' : scopeNow()==='private' ? ' · part privée' : ''}</span></div>
   ${!L.length ? `<div class="card empty"><div class="save-ic">${ic('jar')}</div><h2>Aucune provision</h2><p>Les dépenses trimestrielles, semestrielles, annuelles ou ponctuelles apparaissent ici avec le montant à mettre de côté chaque mois.</p><button class="btn primary press" data-act="new">${ic('plus',2.4)}Ajouter une dépense annuelle</button></div>` : `
   <section class="card hero" style="margin-bottom:14px">
-    <div class="hero-l">À verser ce mois-ci sur ton compte provisions</div>
+    <div class="hero-l">À verser ce mois-ci sur ton compte provisions${scopeNow()==='pro' ? ' pro' : ''}</div>
     <div class="big num">${eurBig(need)}</div>
     <div class="muted small">Rythme de croisière : ${eur(smooth)} / mois une fois tes réserves à jour.</div>
     <div class="prog ${saved>=target?'good':''}" style="margin-top:16px;height:10px"><span style="width:${target?saved/target*100:0}%"></span></div>
@@ -1696,7 +1703,7 @@ function viewProvisions(){
         <div class="s muted small">${s.due? `${dueText(s.due)} · ${relDays(s.due)}` : 'Sans date'}</div></span>${chip}</button>
       <div><div class="prog ${s.status==='ready'?'good':''}"><span style="width:${s.pct*100}%"></span></div>
         <div class="prog-l" style="margin-top:7px"><span><b class="num">${eur(s.saved)}</b> sur ${eur(s.amount)}</span><span>${s.status==='ready'?'Réserve complète':`<b class="num">${eur(s.needed)}</b> / mois`}</span></div></div>
-      <div class="pacts">${s.status==='ready'
+      <div class="pacts">${s.f < 1 ? `<p class="muted small" style="margin:0">Ligne mixte : tu vois ici sa part ${scopeNow()==='pro' ? 'pro' : 'privée'} (${Math.round(s.f*100)} %). Verse et marque-la payée depuis la vue « Privé et pro ».</p>` : s.status==='ready'
         ? `<button class="btn primary press" data-paid="${esc(l.id)}">${ic('check',2.4)}Marquer comme payée</button>`
         : `<button class="btn tint press" data-deposit="${esc(l.id)}" data-amt="${push.toFixed(2)}">${ic('plus',2.4)}Verser ${eur(push)}</button><button class="btn gray press" data-paid="${esc(l.id)}">Payée</button>`}</div>
     </article>`; }).join('')}</div>`}`;
@@ -1964,8 +1971,8 @@ function realAvg(lid){
 const BAL_DAYS = 92;
 /** Jour du virement vers le compte commun : le lendemain du premier salaire attribué, sinon le 1er. */
 const transferDay = () => { const ds = state.lines.filter(l => l.kind === 'income' && whoOf(l) && !proPart(l) && validDate(l.due)).map(l => parseDate(l.due).getDate()); return ds.length ? Math.min(28, Math.min(...ds) + 1) : 1; };
-const balKey = () => whoNow();
-const balWhere = () => { const w = whoNow(); return w === 'all' ? 'ton compte' : w === 'common' ? 'le compte commun' : `le compte de ${esc(firstName(w))}`; };
+const balKey = () => whoNow() + (scopeNow() === 'pro' ? ':pro' : '');
+const balWhere = () => { const w = whoNow(), pro = scopeNow() === 'pro'; return w === 'all' ? (pro ? 'ton compte pro' : 'ton compte') : w === 'common' ? (pro ? 'le compte pro commun' : 'le compte commun') : `le compte ${pro ? 'pro ' : ''}de ${esc(firstName(w))}`; };
 function forecast(){
   const b = (state.meta.balances || {})[balKey()]; if(!b || !validDate(b.date) || !isFinite(+b.amount)) return null;
   const t = today0(), start = parseDate(b.date) > t ? t : parseDate(b.date), end = new Date(t.getFullYear(), t.getMonth(), t.getDate() + BAL_DAYS);
@@ -1980,7 +1987,7 @@ function forecast(){
   });
   // Virements vers le compte commun (pot commun) : rentrée pour le compte commun, sortie pour le compte de chacun.
   const pc = potCommun(), w = whoNow(); let transfer = null;
-  if(pc && pc.need > 0 && (w === 'common' || people().includes(w))){
+  if(pc && pc.need > 0 && scopeNow() !== 'pro' && (w === 'common' || people().includes(w))){
     const amt = w === 'common' ? pc.need : ((pc.rows.find(r => r.uid === w) || {}).amount || 0), sg = w === 'common' ? 1 : -1, day = transferDay();
     transfer = { amt, day };
     let y = start.getFullYear(), m = start.getMonth();
@@ -2298,7 +2305,7 @@ function jetAdvice(){
 function jetTip(T, up){
   if(!state.lines.length) return '';
   const P_ = PERIODS[state.period], soon = up.find(u => u.l.kind === 'expense' && daysBetween(today0(), u.d) <= 7);
-  const late = state.lines.filter(l => isProvision(l) && isActive(l) && whoMatch(l) && provisionState(l).status === 'late').length;
+  const late = provLinesNow().filter(l => provisionState(l).status === 'late').length;
   let pose, title, text, link = '', adv, tipId = '';
   const fc = forecast();
   if(fc && fc.min < 0){ pose = 'alerte'; title = `Découvert en vue le ${dueText(fc.minDate)}`; text = `${balWhere()[0].toUpperCase() + balWhere().slice(1)} passerait à ${eur(fc.min, 0)}. Prévois ${eur(-fc.min + 100, 0)} de marge.`; link = '<a class="link" href="#echeancier">Voir la prévision</a>'; }
