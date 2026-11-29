@@ -981,7 +981,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795984764' || 0;
+const BUILD = +'1795985096' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2063,7 +2063,7 @@ function forecastCard(){
 /** Colonnes : Commun, chaque membre en privé, et en pro s'il a une activité. Seul : Privé et Pro. */
 /** Jour où commence le mois budgétaire : réglé par l'utilisateur, sinon le jour du premier salaire, sinon le 1er. */
 const payday = () => { const o = +ls.get('bf.payday', 0); if(o >= 1 && o <= 28) return o;
-  const ds = state.lines.filter(l => l.kind === 'income' && l.cat === 'salaire' && isActive(l) && validDate(l.due)).map(l => parseDate(l.due).getDate());
+  const ds = state.lines.filter(l => l.kind === 'income' && l.cat === 'salaire' && l.freq === 'monthly' && !proPart(l) && isActive(l) && validDate(l.due)).map(l => parseDate(l.due).getDate());
   return ds.length ? Math.min(28, Math.min(...ds)) : 1; };
 /** Période budgétaire (d'un salaire à l'autre). off = 0 : période en cours, 1 : suivante… Nommée d'après le mois qu'elle finance. */
 function budgetPeriod(off = 0){
@@ -2074,8 +2074,11 @@ function budgetPeriod(off = 0){
   return { start, end, last, D, month: named.getMonth(), year: named.getFullYear(), calendar: D === 1 };
 }
 const periodText = p => p.calendar ? `${MONTHS_CAP(p.month)} ${p.year}` : `du ${p.start.getDate()} ${MONTHS[p.start.getMonth()]} au ${p.last.getDate()} ${MONTHS[p.last.getMonth()]}`;
+/** Réserve de provisions : « oui » si l'utilisateur alimente un compte provisions (ou l'a dit), sinon les factures se paient avec le mois. */
+const hasReserve = () => { const o = ls.get('bf.reserve', null); if(o !== null) return !!o; return state.lines.some(l => isProvision(l) && (+l.saved || 0) > 0); };
+const TAX_KW = ['impot', 'impôt', 'vai', 'versement anticipe', 'versements anticipes', 'precompte professionnel'];
 function planColumns(off = 0){
-  const per = budgetPeriod(off), P = people(), act = state.lines.filter(isActive), t = today0(), ms = per.start, me = per.end;
+  const per = budgetPeriod(off), P = people(), act = state.lines.filter(isActive), ms = per.start, me = per.end, reserve = hasReserve();
   const multi = P.length >= 2, cols = [];
   const proOwners = P.filter(u => act.some(l => whoOf(l) === u && l.kind === 'income' && proPart(l) > 0));
   const proOf = u => l => whoOf(l) === u || (!whoOf(l) && proOwners.length === 1 && proOwners[0] === u);
@@ -2092,26 +2095,37 @@ function planColumns(off = 0){
   }
   const pc = multi ? potCommun() : null;
   cols.forEach(c => {
-    const r = { inc:[], cur:[], prov:[], save:[], reserve:[] };
+    // inc : rentrées · cur : dépenses courantes · bills : factures irrégulières qui tombent · prov : mise de côté (réserve) · extra : complément si la réserve ne suffit pas
+    const r = { inc:[], cur:[], bills:[], prov:[], extra:[], save:[] };
     act.forEach(l => {
       const f = c.f(l); if(!(f > 0)) return;
-      const inMonth = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
-      if(l.kind === 'income'){ const a = inMonth() * f; if(a) r.inc.push({ l, a }); return; }
-      if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inMonth()) * f; if(a) r.save.push({ l, a }); return; }
-      if(isProvision(l)){ const st = provisionState(l), need = off === 0 ? st.needed : st.smooth; if(need > 0.005) r.prov.push({ l, a: need * f, smooth: st.smooth * f, late: off === 0 && st.status === 'late' });
-        (occurrences(l, ms, me) || []).forEach(d => r.reserve.push({ l, a:(+l.amount || 0) * f, d })); return; }
-      const a = inMonth() * f; if(a) r.cur.push({ l, a });
+      const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
+      if(l.kind === 'income'){ const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
+      if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }
+      if(!isProvision(l)){ const a = inP() * f; if(a) r.cur.push({ l, a }); return; }
+      const dates = occurrences(l, ms, me) || [], amount = (+l.amount || 0) * f, rythme = yearlyRaw(l) / 12 * f;
+      if(reserve){
+        r.prov.push({ l, a: rythme });
+        let saved = Math.max(0, +l.saved || 0) * f + rythme;
+        dates.forEach(d => { const fromRes = Math.min(amount, saved), miss = amount - fromRes; saved -= fromRes; r.bills.push({ l, a: amount, d, fromRes }); if(miss > 0.005) r.extra.push({ l, a: miss, d }); });
+      } else dates.forEach(d => r.bills.push({ l, a: amount, d }));
     });
-    Object.assign(c, { r, inc: sum(r.inc, x => x.a), cur: sum(r.cur, x => x.a), prov: sum(r.prov, x => x.a), provSmooth: sum(r.prov, x => Math.min(x.a, x.smooth)), save: sum(r.save, x => x.a), reserveTot: sum(r.reserve, x => x.a), pot:0, tax:0 });
+    Object.assign(c, { r, reserve, inc: sum(r.inc, x => x.a), cur: sum(r.cur, x => x.a), billsTot: sum(r.bills, x => x.a), prov: sum(r.prov, x => x.a), extra: sum(r.extra, x => x.a), save: sum(r.save, x => x.a), pot:0, tax:0, taxInLines:false });
     if(pc && !c.pro){ if(c.key === 'common') c.pot = sum(pc.rows, x => x.amount); else { const row = pc.rows.find(x => x.uid === c.uid); c.pot = row ? -row.amount : 0; } }
-    if(c.pro){ // impôt et cotisations sur le résultat de l'activité (estimation indicative)
-      const lines = act.filter(l => c.f(l) > 0), Rm = sum(lines, l => (l.kind === 'income' ? 1 : -1) * yearlyRaw(l) * c.f(l) / 12);
-      const hasCotis = lines.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
-      c.tax = Rm > 0 ? (hasCotis ? Rm * 0.4 : Rm * 0.205 + Rm * 0.795 * 0.4) : 0;
+    if(c.pro){ // impôt estimé seulement si aucune ligne d'impôt n'existe déjà pour l'activité
+      const lines = act.filter(l => c.f(l) > 0);
+      c.taxInLines = lines.some(l => l.kind === 'expense' && lineHas(l, TAX_KW));
+      if(!c.taxInLines){ const Rm = sum(lines, l => (l.kind === 'income' ? 1 : -1) * yearlyRaw(l) * c.f(l) / 12);
+        const hasCotis = lines.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
+        c.tax = Rm > 0 ? (hasCotis ? Rm * 0.4 : Rm * 0.205 + Rm * 0.795 * 0.4) : 0; }
     }
-    c.left = c.inc + c.pot - c.cur - c.prov - c.save - c.tax;
+    c.out = c.cur + (reserve ? c.prov + c.extra : c.billsTot) + c.save + c.tax;   // ce qui sort du compte pendant la période
+    c.left = c.inc + c.pot - c.out;
   });
-  return { cols, month: per.month, year: per.year, multi, per };
+  // Compte commun dans le rouge ce mois-ci : complément à verser, à la même proportion que le pot commun
+  const cm = cols.find(c => c.key === 'common');
+  if(cm && pc && cm.left < -1) cm.topUp = pc.rows.map(x => ({ uid:x.uid, a: -cm.left * x.pct }));
+  return { cols, month: per.month, year: per.year, multi, per, reserve };
 }
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
 const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
@@ -2121,34 +2135,47 @@ function planCard(){
   return `<a class="card plan-mini press" href="#plan" style="text-decoration:none;color:inherit;display:block">
     <div class="card-h"><h2>Plan de ${MONTHS_L[month]}</h2><span class="link">Voir le plan ›</span></div>
     ${per.calendar ? '' : `<div class="muted small" style="margin:-6px 0 10px">${periodText(per)}, d'un salaire à l'autre</div>`}
-    <div class="plan-mini-rows">${cols.map(c => `<div class="pm-row">${planAvatar(c)}<span class="grow"><b>${planName(c)}</b><span class="muted small">Garder ${eur(c.cur, 0)} · Provisionner ${eur(c.prov, 0)}</span></span><span class="num pm-left" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}<small>reste</small></span></div>`).join('')}</div></a>`;
+    <div class="plan-mini-rows">${cols.map(c => `<div class="pm-row">${planAvatar(c)}<span class="grow"><b>${planName(c)}</b><span class="muted small">Rentrées ${eur(c.inc + Math.max(0, c.pot), 0)} · Sorties ${eur(c.out + Math.max(0, -c.pot), 0)}</span></span><span class="num pm-left" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}<small>reste</small></span></div>`).join('')}</div></a>`;
 }
 function viewPlan(){
-  const off = Math.max(-1, Math.min(3, state.planOff || 0)), { cols, month, year, multi, per } = planColumns(off);
-  const item = (x, extra = '') => `<div class="pl-i"><span>${esc(x.l.label)}${x.d ? ` · ${x.d.getDate()} ${MONTHS[x.d.getMonth()]}` : ''}${extra}</span><b class="num">${eur(x.a)}</b></div>`;
-  const block = (sign, label, total, items, hint, open) => `<details class="pl-row"${open ? ' open' : ''}><summary><span class="pl-sign ${sign === '+' ? 'in' : 'out'}">${sign}</span><span class="grow">${label}${hint ? `<small>${hint}</small>` : ''}</span><b class="num">${eur(total, 0)}</b>${items && items.length ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${items && items.length ? `<div class="pl-items">${items}</div>` : ''}</details>`;
+  const off = Math.max(-1, Math.min(3, state.planOff || 0)), { cols, month, year, multi, per, reserve } = planColumns(off);
+  const dd = d => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const item = (x, extra = '') => `<div class="pl-i"><span>${esc(x.l.label)}${x.d ? ` · ${dd(x.d)}` : ''}${extra}</span><b class="num">${eur(x.a)}</b></div>`;
+  const block = (sign, label, total, items, hint) => `<details class="pl-row"><summary><span class="pl-sign ${sign === '+' ? 'in' : 'out'}">${sign}</span><span class="grow">${label}${hint ? `<small>${hint}</small>` : ''}</span><b class="num">${eur(total, 0)}</b>${items ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${items ? `<div class="pl-items">${items}</div>` : ''}</details>`;
   const D = per.D, auto = !(+ls.get('bf.payday', 0));
+  const R = (arr, f = x => item(x)) => arr.slice().sort((a,b) => b.a - a.a).map(f).join('');
   return `${header(per.calendar ? `${year}` : periodText(per), `Plan de ${MONTHS_L[month]}`, false)}<div class="stack plan">
     <div class="plan-nav"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Période précédente">‹</button>
-      <span>${off === 0 ? 'Période en cours' : off > 0 ? 'Prochainement' : 'Période précédente'}${off !== 0 ? ` · <button class="link" data-act="plan-off" data-d="${-off}">revenir à la période en cours</button>` : ''}</span>
+      <span>${off === 0 ? 'Période en cours' : off > 0 ? 'Prochainement' : 'Période précédente'}${off !== 0 ? ` · <button class="link" data-act="plan-off" data-d="${-off}">revenir à aujourd'hui</button>` : ''}</span>
       <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Période suivante">›</button></div>
-    <div class="field plan-day"><div class="frow"><span>Le mois commence le</span>
-      <select id="plan-day" aria-label="Jour de début du mois budgétaire"><option value="0"${auto ? ' selected' : ''}>${auto ? `${D} (jour du salaire)` : 'Automatique (jour du salaire)'}</option>${Array.from({ length:28 }, (_, i) => i + 1).map(d => `<option value="${d}"${!auto && d === D ? ' selected' : ''}>${d}${d === 1 ? ' (du 1er au 31)' : ''}</option>`).join('')}</select></div></div>
-    <div class="jet-say">${jet('reflechit', 76)}<div class="jet-bubble">Comment lire ce plan ?<small>Le mois budgétaire va d'un salaire à l'autre : le salaire reçu le ${D} finance le mois qui suit. Pour chaque compte : ce qui rentre, <b>ce qu'il faut garder</b> pour les dépenses du mois, et <b>ce qu'il faut mettre en provision</b> pour les dépenses irrégulières. Une facture annuelle ne compte jamais deux fois : chaque mois tu mets sa part de côté, et le mois où elle tombe, <b>c'est ta réserve qui la paie</b>.</small></div></div>
+    <div class="jet-say">${jet('reflechit', 76)}<div class="jet-bubble">Ce que fait vraiment l'argent ${per.calendar ? 'ce mois-ci' : `du ${dd(per.start)} au ${dd(per.last)}`}
+      <small>${per.calendar ? '' : `Ton mois commence le ${D}, avec le salaire : c'est lui qui paie le mois qui suit. `}${reserve
+        ? "Tu as une <b>réserve de provisions</b> : chaque mois tu y mets la part des factures irrégulières, et c'est elle qui les paie quand elles tombent."
+        : "Sans réserve de provisions, les factures irrégulières (annuelles, trimestrielles…) se paient <b>avec l'argent du mois où elles tombent</b> : elles sont comptées ce mois-là, et seulement ce mois-là."}</small></div></div>
+    <div class="field plan-day">
+      <div class="frow"><span>Le mois commence le</span><select id="plan-day" aria-label="Jour de début du mois budgétaire"><option value="0"${auto ? ' selected' : ''}>${auto ? `${D} (jour du salaire)` : 'Automatique (jour du salaire)'}</option>${Array.from({ length:28 }, (_, i) => i + 1).map(d => `<option value="${d}"${!auto && d === D ? ' selected' : ''}>${d}${d === 1 ? ' (du 1er au 31)' : ''}</option>`).join('')}</select></div>
+      <div class="frow"><span>Réserve de provisions</span><span class="muted small" style="flex:1;min-width:0">Un compte où tu mets de côté chaque mois</span><label class="switch"><input type="checkbox" id="plan-res" ${reserve ? 'checked' : ''}><span></span></label></div></div>
     ${cols.map(c => `<section class="card plan-col">
       <div class="plan-h">${planAvatar(c)}<div class="grow"><h2>${planName(c)}</h2><span class="muted small">${c.key === 'common' ? 'Dépenses partagées du foyer' : c.pro ? `Activité indépendante de ${esc(c.title)}` : multi ? `Revenus et dépenses attribués à ${esc(c.title)}` : c.sub}</span></div></div>
-      ${block('+', 'Rentrées du mois', c.inc, c.r.inc.map(x => item(x)).join(''), '', false)}
-      ${c.pot > 0 ? block('+', 'Versements au pot commun', c.pot, '', 'Ce que chacun verse ce mois-ci', false) : c.pot < 0 ? block('−', 'Versement au pot commun', -c.pot, '', 'À virer sur le compte commun', false) : ''}
-      ${block('−', 'À garder pour les dépenses du mois', c.cur, c.r.cur.sort((a,b) => b.a - a.a).map(x => item(x)).join(''), c.pro ? 'Frais pro qui tombent ce mois-ci' : 'Loyer ou crédit, énergie, courses, abonnements…', false)}
-      ${c.prov ? block('−', 'À mettre en provision', c.prov, c.r.prov.sort((a,b) => b.a - a.a).map(x => item(x, x.late ? ' <span class="pill warn" style="height:18px;font-size:11px">rattrapage</span>' : '')).join(''), c.prov - c.provSmooth > 1 ? `Part du mois des dépenses irrégulières, dont ${eur(c.prov - c.provSmooth, 0)} de rattrapage (réserves pas encore à jour)` : 'Part du mois des dépenses irrégulières', false) : ''}
-      ${c.save ? block('−', 'Épargne', c.save, c.r.save.map(x => item(x)).join(''), '', false) : ''}
-      ${c.tax ? block('−', 'Impôt et cotisations à prévoir', c.tax, '', 'Estimation indicative sur le résultat', false) : ''}
-      <div class="pl-total"><span>${c.pro ? "Résultat net de l'activité" : 'Reste libre'}</span><b class="num" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}</b></div>
-      ${c.r.reserve.length ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Payé par la réserve ce mois-ci</b> (ne sort pas du budget du mois) : ${c.r.reserve.map(x => `${esc(x.l.label)} ${eur(x.a, 0)} le ${x.d.getDate()}`).join(', ')}.</span></div>` : ''}
+      ${block('+', 'Rentrées', c.inc, R(c.r.inc, x => item(x)), '')}
+      ${c.pot > 0 ? block('+', 'Versements au pot commun', c.pot, R(pcRows(c)), 'Montant mensuel moyen de chacun') : c.pot < 0 ? block('−', 'Versement au pot commun', -c.pot, '', 'À virer sur le compte commun') : ''}
+      ${block('−', 'Dépenses courantes', c.cur, R(c.r.cur), c.pro ? 'Frais pro réguliers' : 'Crédit, énergie, courses, abonnements…')}
+      ${c.reserve
+        ? `${c.prov ? block('−', 'Mise de côté sur la réserve', c.prov, R(c.r.prov), 'La part du mois des factures irrégulières') : ''}
+           ${c.extra ? block('−', 'Complément pour les factures du mois', c.extra, R(c.r.extra), "La réserve ne suffit pas encore") : ''}`
+        : (c.billsTot ? block('−', 'Factures irrégulières qui tombent', c.billsTot, R(c.r.bills), 'Annuelles, trimestrielles… payées ce mois-ci') : '')}
+      ${c.save ? block('−', 'Épargne', c.save, R(c.r.save), '') : ''}
+      ${c.tax ? block('−', 'Impôt et cotisations à prévoir', c.tax, '', 'Estimation indicative sur le résultat') : ''}
+      <div class="pl-total"><span>${c.pro ? "Résultat de l'activité" : 'Reste'}</span><b class="num" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}</b></div>
+      ${c.topUp ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Mois chargé pour le compte commun</b> : il manque ${eur(-c.left, 0)}. À la même proportion que le pot commun : ${c.topUp.map(t => `${esc(firstName(t.uid))} +${eur(t.a, 0)}`).join(', ')}.</span></div>` : ''}
+      ${c.reserve && c.r.bills.length ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Payé par la réserve</b> : ${c.r.bills.map(x => `${esc(x.l.label)} ${eur(x.fromRes, 0)}${x.a - x.fromRes > 0.5 ? ` sur ${eur(x.a, 0)}` : ''} le ${dd(x.d)}`).join(', ')}.</span></div>` : ''}
+      ${!c.reserve && c.r.bills.length === 0 && c.key === 'common' ? '' : ''}
+      ${c.pro && c.taxInLines ? `<p class="muted small" style="margin:10px 0 0">Impôt : déjà prévu dans tes lignes, pas d'estimation ajoutée.</p>` : ''}
     </section>`).join('')}
-    <p class="muted small" style="margin:0 4px">Les dépenses courantes sans date (courses, carburant…) sont comptées pour un mois moyen. ${off === 0 ? 'Le montant à provisionner comprend le rattrapage des provisions en retard ; une fois tes réserves à jour, il redescend au « rythme de croisière ».' : 'Pour une autre période, les provisions sont comptées à leur rythme de croisière.'}</p>
+    <p class="muted small" style="margin:0 4px">Les dépenses sans date (courses, carburant…) et les revenus sans date sont comptés pour un mois moyen. ${reserve ? "La réserve est celle enregistrée dans Provisions (bouton « Verser »)." : "Active « Réserve de provisions » si tu mets de côté chaque mois sur un compte à part."}</p>
   </div>`;
 }
+const pcRows = c => { const pc = potCommun(); return pc ? pc.rows.map(x => ({ l:{ label: firstName(x.uid) }, a: x.amount })) : []; };
 
 /* ================= bilans du mois et de l'année ================= */
 /** Rentrées et sorties prévues entre deux dates (vue et filtres actuels), avec le détail par ligne. */
@@ -3169,6 +3196,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('input', e => { if(['g-target','g-saved','g-date'].includes(e.target.id)) goalHint(); });
 document.addEventListener('change', e => { if(e.target.id === 'g-date') goalHint(); });
+document.addEventListener('change', e => { if(e.target.id === 'plan-res'){ ls.set('bf.reserve', e.target.checked); render(); toast(e.target.checked ? 'Réserve de provisions activée' : 'Factures payées avec le mois'); } });
 document.addEventListener('change', e => { if(e.target.id !== 'plan-day') return; ls.set('bf.payday', +e.target.value || 0); state.planOff = 0; render(); toast(+e.target.value ? `Le mois commence le ${e.target.value}` : 'Début du mois : jour du salaire'); });
 document.addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.id === 'g-add'){ e.preventDefault(); saveGoalAdd(); } });
 document.addEventListener('input', e => { const u = e.target.dataset && e.target.dataset.spu; if(!u || !splitSheet) return;
