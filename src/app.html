@@ -2413,8 +2413,9 @@ function potCommun(){
   const proOwners = P.filter(u => mine(u).some(l => l.kind === 'income' && proPart(l) > 0)), single = proOwners.length === 1 ? proOwners[0] : null;
   const viaPro = l => fromPro(l) && (whoOf(l) || single);                 // payée en entier par un compte pro
   const common = act.filter(l => !whoOf(l));
-  // Coût commun (part privée), y compris la part privée des dépenses communes payées par un compte pro
-  const out = sum(common.filter(l => l.kind === 'expense'), privMonthly), inn = sum(common.filter(l => l.kind === 'income'), privMonthly);
+  // Coût commun : part privée des dépenses communes, et facture entière des dépenses communes mixtes payées par un compte pro
+  const commonCost = l => viaPro(l) ? yearlyRaw(l) / 12 : privMonthly(l);
+  const out = sum(common.filter(l => l.kind === 'expense'), commonCost), inn = sum(common.filter(l => l.kind === 'income'), privMonthly);
   const total = Math.max(0, out - inn);
   const proLines = u => act.filter(l => proPart(l) > 0 && (whoOf(l) === u || (!whoOf(l) && single === u)));
   const m = l => yearlyRaw(l) / 12;
@@ -2428,7 +2429,7 @@ function potCommun(){
     const taxInLines = PL.some(l => l.kind === 'expense' && lineHas(l, TAX_KW));
     const hasCotis = PL.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
     const tax = taxInLines || R <= 0 ? 0 : (hasCotis ? R * 0.4 : R * 0.205 + R * 0.795 * 0.4);
-    const paidCommon = sum(common.filter(l => l.kind === 'expense' && viaPro(l) && single === u), privMonthly);   // part privée commune payée par son pro
+    const paidCommon = sum(common.filter(l => l.kind === 'expense' && viaPro(l) && single === u), l => yearlyRaw(l) / 12);   // factures communes payées en entier par son compte pro
     const pro = proIn ? proIn - proCash - tax : -proCash;
     return { uid:u, inc, persOut, R, pro, tax, taxInLines, paidCommon, avail: inc + pro + paidCommon };
   };
@@ -2451,7 +2452,7 @@ function potCard(){
     <div class="pot-rows">${pc.rows.map(r => `<div class="pot-row">${avatar(r.uid, 'sm')}<span class="grow"><b>${esc(firstName(r.uid))}</b><span class="muted small">${Math.round(r.pct*100)} %${r.inc || r.pro ? ` · reste perso <span style="${r.left < 0 ? 'color:var(--red)' : ''}">${eur(r.left, 0)}</span>` : ''}</span></span><span class="num pot-amt">${eur(r.amount)}</span></div>`).join('')}</div>
     ${neg.length && pc.mode !== 'income' ? `<div class="pot-warn">${jet('alerte', 44)}<div><b>${neg.map(r => esc(firstName(r.uid))).join(' et ')} dépasserai${neg.length > 1 ? 'en' : ''}t ${neg.length > 1 ? 'leurs' : 'ses'} revenus</b><span class="muted small">Avec des revenus différents, la répartition selon les revenus est plus juste : chacun garde la même part de ce qu'il gagne.</span><button class="link" data-act="split-income">Répartir selon les revenus</button></div></div>` : ''}
     <details class="pot-det"><summary>Détail du calcul</summary>
-      <div class="pd-block">${line('Dépenses communes (part privée)', -pc.out)}${pc.inn ? line('Rentrées communes', pc.inn) : ''}${pc.paidByPro ? line('Déjà payé par un compte pro (part privée des dépenses mixtes)', pc.paidByPro) : ''}${line('À virer sur le compte commun', pc.need, true)}</div>
+      <div class="pd-block">${line('Dépenses communes', -pc.out)}${pc.inn ? line('Rentrées communes', pc.inn) : ''}${pc.paidByPro ? line('Déjà payé par un compte pro (dépenses communes mixtes, facture entière)', pc.paidByPro) : ''}${line('À virer sur le compte commun', pc.need, true)}</div>
       ${(() => { const avail = pc.inn + sum(pc.rows, r => r.avail), spend = pc.out + sum(pc.rows, r => r.persOut), left = avail - spend;
         return `<div class="pd-block"><div class="pd-h">Le foyer, au total</div>${line('Revenus du foyer (part privée, activité après ses frais)', avail - sum(pc.rows, r => r.paidCommon))}${line('Dépenses communes et perso (épargne comprise)', -(spend - sum(pc.rows, r => r.paidCommon)))}${line('Reste du foyer', left, true)}
           <p class="muted small" style="margin:6px 0 0">${left < 0 ? `Quelle que soit la répartition, il manque ${eur(-left, 0)} par mois à deux : la répartition ne fait que montrer qui le porte.` : `À deux, il reste ${eur(left, 0)} par mois : la répartition décide comment ce reste se partage.`}</p></div>`; })()}
