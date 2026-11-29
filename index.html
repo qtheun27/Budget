@@ -1022,7 +1022,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795988071' || 0;
+const BUILD = +'1795988287' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2197,8 +2197,15 @@ function planColumns(off = 0){
       if(!isProvision(l)){ const a = inP() * f; if(a) r.cur.push({ l, a }); return; }
       const dates = occurrences(l, ms, me) || [], amount = (+l.amount || 0) * f, rythme = yearlyRaw(l) / 12 * f;
       r.prov.push({ l, a: rythme, f });
-      // Réserve disponible pour les factures de la période : ce qui est déjà de côté (+ la mise de côté du mois si pas encore faite)
-      let saved = Math.max(0, +l.saved || 0) * f + (done ? 0 : rythme);
+      // Réserve disponible pour les factures de la période : ce qui est déjà de côté (+ la mise de côté du mois si pas encore faite).
+      // Pour un mois à venir : on suppose les mises de côté des mois intermédiaires faites, et leurs factures payées par la réserve.
+      let saved = Math.max(0, +l.saved || 0) * f;
+      for(let k = 0; k < off; k++){
+        const pk = budgetPeriod(k), doneK = k === 0 && depDone(pk, c);
+        if(!doneK) saved += rythme;
+        (occurrences(l, pk.start, pk.end) || []).forEach(d => { if(!paidOf(l, d, -1)) saved -= Math.min(saved, amount); });
+      }
+      saved += off > 0 ? rythme : (done ? 0 : rythme);
       dates.forEach(d => { if(paidOf(l, d, -1)){ r.bills.push({ l, a: amount, d, fromRes: amount, paid: true }); return; }
         const fromRes = Math.min(amount, saved), miss = amount - fromRes; saved -= fromRes; r.bills.push({ l, a: amount, d, fromRes }); if(miss > 0.005) r.extra.push({ l, a: miss, d }); });
     });
@@ -2246,7 +2253,8 @@ function balance(cols, pc){
   // 3. Des comptes d'une même personne encore dans le rouge (ex. pro) : l'autre personne n'y touche pas
   const rest = persons.length ? persons.map(u => ({ uid:u, a: sum(accts(u), c => left[c.key]) })) : [{ uid:null, a: sum(cols, c => left[c.key]) }];
   const total = sum(cols, c => left[c.key]);
-  return { moves, rest, common: cm ? left.common : 0, total, shared };
+  const ex = cols.flatMap(c => c.r.extra), extraTop = ex.sort((a, b) => b.a - a.a).slice(0, 3).map(x => esc(x.l.label)).join(', ');
+  return { moves, rest, common: cm ? left.common : 0, total, shared, extra: sum(ex, x => x.a), extraTop };
 }
 const acctLabel = (c, u) => { const p = !u ? 'le' : u === state.user?.uid ? 'ton' : 'son'; return c.key === 'common' ? 'le compte commun' : `${p} compte ${c.pro ? 'pro' : 'privé'}`; };
 function balanceHTML(bal){
@@ -2257,7 +2265,7 @@ function balanceHTML(bal){
     ${moves.map(m => `<div class="bal-m">${ic('chev', 2.4)}<span>${who(m)}virer <b class="num">${eur(m.a, 0)}</b> de ${acctLabel(m.from, m.uid)} vers ${acctLabel(m.to, m.uid)}</span></div>`).join('')}
     <div class="bal-rest">${rest.map(r => `<div class="bal-r${r.a < -0.5 ? ' bad' : ''}"><span>${r.uid ? `Reste à ${esc(firstName(r.uid))}` : 'Reste'}</span><b class="num">${r.a < 0 ? '−' : ''}${eur(Math.abs(r.a), 0)}</b></div>`).join('')}</div>
     ${shared ? `<div class="muted small">${shared}</div>` : ''}
-    ${total < -0.5 ? `<div class="bal-warn">Ensemble, il manque ${eur(-total, 0)} ce mois-ci : à prendre sur l'épargne ou la réserve de provisions.</div>` : common < -0.5 ? `<div class="bal-warn">Il manque encore ${eur(-common, 0)} sur le compte commun.</div>` : ''}
+    ${total < -0.5 ? `<div class="bal-warn">Ensemble, il manque ${eur(-total, 0)} ce mois-ci${bal.extra > 0.5 ? `, dont ${eur(bal.extra, 0)} de factures irrégulières pas encore provisionnées (${bal.extraTop}). Ce manque disparaît une fois les provisions faites chaque mois (« C'est fait »).` : " : à prendre sur l'épargne ou la réserve de provisions."}</div>` : common < -0.5 ? `<div class="bal-warn">Il manque encore ${eur(-common, 0)} sur le compte commun.</div>` : ''}
   </div>`;
 }
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
