@@ -331,6 +331,7 @@ button.row:hover{background:var(--fill2)}
 .hp-done.on{background:var(--green);color:#fff}
 .hp-note{margin-top:8px;font-size:12.5px;color:var(--fg2);background:var(--orange-soft);border-radius:10px;padding:7px 10px}
 .hp-split{display:block;margin-top:8px;font-size:13.5px}
+.hp-note.ok{background:var(--green-soft)}
 .hp-more{display:block;text-align:center;margin-top:6px;font-size:14px}
 .pl-sub{font-size:12px;font-weight:650;color:var(--fg2);margin-top:6px}
 .plan-col{padding:16px}
@@ -839,6 +840,9 @@ const isProvision = l => l.kind==='expense' && (l.freq==='once' || (FREQ[l.freq]
 const SCOPES = { all:'Tout', private:'Privé', pro:'Pro' };
 /** Part professionnelle d'une ligne, de 0 (privé) à 1 (100 % pro). */
 const proPart = l => Math.min(100, Math.max(0, Math.round(+l.pro || 0))) / 100;
+/** Ligne mixte (en partie pro) : payée par défaut en entier par le compte pro ; le % pro ne sert qu'au fiscal. */
+const isMixed = l => { const p = proPart(l); return p > 0 && p < 1; };
+const fromPro = l => isMixed(l) && l.payer !== 'perso';
 const hasPro = () => state.lines.some(l => proPart(l) > 0);
 const scopeNow = () => hasPro() ? state.scope : 'all';
 /** Part de la ligne qui compte dans la vue choisie (Tout / Privé / Pro). */
@@ -1007,7 +1011,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795985969' || 0;
+const BUILD = +'1795986756' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1290,7 +1294,7 @@ const Store = {
   saveBalance(key, b){ state.meta.balances = { ...(state.meta.balances || {}), [key]: b }; render();
     if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { ['balances.' + key]: b }));
     ls.set('bf.meta', state.meta); return true; },
-  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; b.updatedAt = Date.now(); return b; },
+  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; b.updatedAt = Date.now(); return b; },
 
   /* --- local (secours) --- */
   startLocal(){
@@ -2065,6 +2069,18 @@ function realAvg(lid){
 
 /* ================= solde prévisionnel ================= */
 const BAL_DAYS = 92;
+/** Part d'une ligne qui passe par le compte affiché (vue Tout / Commun / personne × Privé / Pro), en argent réel. */
+function cashShare(l){
+  if(!fromPro(l)) return shareOf(l);
+  const sc = scopeNow(), w = whoNow(), P = people();
+  const owners = P.filter(u => state.lines.some(x => whoOf(x) === u && x.kind === 'income' && proPart(x) > 0));
+  const owner = whoOf(l) || (owners.length === 1 ? owners[0] : null);
+  if(!owner && P.length > 1) return shareOf(l);
+  if(sc === 'private') return 0;                     // payée par le compte pro
+  if(w === 'all') return 1;
+  if(w === 'common') return 0;
+  return w === owner ? 1 : 0;
+}
 /** Jour du virement vers le compte commun : le lendemain du premier salaire attribué, sinon le 1er. */
 const transferDay = () => { const ds = state.lines.filter(l => l.kind === 'income' && whoOf(l) && !proPart(l) && validDate(l.due)).map(l => parseDate(l.due).getDate()); return ds.length ? Math.min(28, Math.min(...ds) + 1) : 1; };
 const balKey = () => whoNow() + (scopeNow() === 'pro' ? ':pro' : '');
@@ -2074,7 +2090,7 @@ function forecast(){
   const t = today0(), start = parseDate(b.date) > t ? t : parseDate(b.date), end = new Date(t.getFullYear(), t.getMonth(), t.getDate() + BAL_DAYS);
   const n = daysBetween(start, end), delta = new Array(n + 1).fill(0), stop = new Date(end.getTime() + 86400000);
   state.lines.forEach(l => {
-    const f = shareOf(l); if(!f) return; const sg = l.kind === 'income' ? 1 : -1;
+    const f = cashShare(l); if(!f) return; const sg = l.kind === 'income' ? 1 : -1;
     const add = (d, amt, pi) => { const i = daysBetween(start, d); if(i < 0 || i > n) return; if(i === 0 && paidOf(l, d, pi)) return; delta[i] += sg * amt * f; };
     if(l.freq === 'multi'){ multiOccurrences(l, start, stop).forEach(o => add(o.date, o.amt, partIdx(l, o.part))); return; }
     const occ = occurrences(l, start, stop);
@@ -2141,20 +2157,22 @@ const depId = (per, c) => `${iso(per.start)}_${c.key}`;
 const depDone = (per, c) => !!state.deposits[depId(per, c)];
 const TAX_KW = ['impot', 'impôt', 'vai', 'versement anticipe', 'versements anticipes', 'precompte professionnel'];
 function planColumns(off = 0){
-  const per = budgetPeriod(off), P = people(), act = state.lines.filter(isActive), ms = per.start, me = per.end, reserve = true;
+  const per = budgetPeriod(off), P = people(), act = state.lines.filter(l => isActive(l)), ms = per.start, me = per.end, reserve = true;
   const multi = P.length >= 2, cols = [];
   const proOwners = P.filter(u => act.some(l => whoOf(l) === u && l.kind === 'income' && proPart(l) > 0));
   const proOf = u => l => whoOf(l) === u || (!whoOf(l) && proOwners.length === 1 && proOwners[0] === u);
   if(multi){
-    cols.push({ key:'common', title:'Commun', sub:'Compte commun', icon:'users', f: l => !whoOf(l) ? 1 - proPart(l) : 0 });
+    // Argent réel : une dépense mixte payée par le compte pro y compte en entier, et plus dans le compte privé ou commun.
+    const priv = l => fromPro(l) && (whoOf(l) || proOwners.length === 1) ? 0 : 1 - proPart(l);
+    cols.push({ key:'common', title:'Commun', sub:'Compte commun', icon:'users', f: l => !whoOf(l) ? priv(l) : 0 });
     P.forEach(u => {
-      cols.push({ key:u, uid:u, title:firstName(u), sub:'Privé', f: l => whoOf(l) === u ? 1 - proPart(l) : 0 });
+      cols.push({ key:u, uid:u, title:firstName(u), sub:'Privé', f: l => whoOf(l) === u ? priv(l) : 0 });
       const mine = proOf(u);
-      if(act.some(l => proPart(l) > 0 && mine(l))) cols.push({ key:u + ':pro', uid:u, title:firstName(u), sub:'Pro', pro:true, f: l => mine(l) ? proPart(l) : 0 });
+      if(act.some(l => proPart(l) > 0 && mine(l))) cols.push({ key:u + ':pro', uid:u, title:firstName(u), sub:'Pro', pro:true, fisc: l => mine(l) ? proPart(l) : 0, f: l => mine(l) ? (fromPro(l) ? 1 : proPart(l)) : 0 });
     });
   } else {
-    cols.push({ key:'private', title:'Privé', sub:'Ton budget', icon:'house', f: l => 1 - proPart(l) });
-    if(act.some(l => proPart(l) > 0)) cols.push({ key:'pro', title:'Pro', sub:'Ton activité', icon:'case', pro:true, f: l => proPart(l) });
+    cols.push({ key:'private', title:'Privé', sub:'Ton budget', icon:'house', f: l => fromPro(l) ? 0 : 1 - proPart(l) });
+    if(act.some(l => proPart(l) > 0)) cols.push({ key:'pro', title:'Pro', sub:'Ton activité', icon:'case', pro:true, fisc: l => proPart(l), f: l => fromPro(l) ? 1 : proPart(l) });
   }
   const pc = multi ? potCommun() : null;
   cols.forEach(c => {
@@ -2174,11 +2192,11 @@ function planColumns(off = 0){
         const fromRes = Math.min(amount, saved), miss = amount - fromRes; saved -= fromRes; r.bills.push({ l, a: amount, d, fromRes }); if(miss > 0.005) r.extra.push({ l, a: miss, d }); });
     });
     Object.assign(c, { r, reserve, done, inc: sum(r.inc, x => x.a), cur: sum(r.cur, x => x.a), billsTot: sum(r.bills, x => x.a), prov: sum(r.prov, x => x.a), extra: sum(r.extra, x => x.a), save: sum(r.save, x => x.a), pot:0, tax:0, taxInLines:false });
-    if(pc && !c.pro){ if(c.key === 'common') c.pot = sum(pc.rows, x => x.amount); else { const row = pc.rows.find(x => x.uid === c.uid); c.pot = row ? -row.amount : 0; } }
+    if(pc && !c.pro){ if(c.key === 'common') c.pot = pc.need; else { const row = pc.rows.find(x => x.uid === c.uid); c.pot = row ? -row.amount : 0; } }
     if(c.pro){ // impôt estimé seulement si aucune ligne d'impôt n'existe déjà pour l'activité
-      const lines = act.filter(l => c.f(l) > 0);
+      const lines = act.filter(l => c.fisc(l) > 0);
       c.taxInLines = lines.some(l => l.kind === 'expense' && lineHas(l, TAX_KW));
-      if(!c.taxInLines){ const Rm = sum(lines, l => (l.kind === 'income' ? 1 : -1) * yearlyRaw(l) * c.f(l) / 12);
+      if(!c.taxInLines){ const Rm = sum(lines, l => (l.kind === 'income' ? 1 : -1) * yearlyRaw(l) * c.fisc(l) / 12);
         const hasCotis = lines.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
         c.tax = Rm > 0 ? (hasCotis ? Rm * 0.4 : Rm * 0.205 + Rm * 0.795 * 0.4) : 0; }
     }
@@ -2210,6 +2228,7 @@ function planCard(){
         ${c.pot > 0 ? fig('Reçu des membres', c.pot, 'in') : c.pot < 0 ? fig('À virer au commun', -c.pot) : fig(c.pro ? 'Résultat' : 'Reste', c.left, c.left < 0 ? 'bad' : 'in')}
       </div>
       ${c.topUp ? `<div class="hp-note">Mois chargé : complément à verser au commun, ${c.topUp.map(t => `${esc(firstName(t.uid))} +${eur(t.a, 0)}`).join(', ')}.</div>` : ''}
+      ${c.pro && c.left < -1 ? `<div class="hp-note">Il manque ${eur(-c.left, 0)} sur le compte pro ce mois-ci : à virer depuis ${c.uid ? 'ton compte privé' : 'le compte privé'}.</div>` : c.pro && c.left > 1 && off === 0 ? `<div class="hp-note ok">Le compte pro dégage ${eur(c.left, 0)} : tu peux te le verser sur ton compte privé.</div>` : ''}
       ${c.key === 'common' ? `<button class="link hp-split" data-act="split-open">Partage du pot commun : ${SPLIT_MODES[(state.meta.split || {}).mode] ? SPLIT_MODES[state.meta.split.mode].toLowerCase() : 'à parts égales'} ›</button>` : ''}
     </div>`).join('')}
     <a class="link hp-more" href="#plan">Voir le détail ligne par ligne ›</a>
@@ -2239,6 +2258,7 @@ function viewPlan(){
       <div class="pl-total"><span>${c.pro ? "Résultat de l'activité" : 'Reste'}</span><b class="num" style="${c.left < 0 ? 'color:var(--red)' : ''}">${c.left >= 0 ? '' : '−'}${eur(Math.abs(c.left), 0)}</b></div>
       ${c.topUp ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Mois chargé pour le compte commun</b> : il manque ${eur(-c.left, 0)}. Complément à la même proportion que le pot commun : ${c.topUp.map(t => `${esc(firstName(t.uid))} +${eur(t.a, 0)}`).join(', ')}.</span></div>` : ''}
       ${c.r.bills.length ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Factures irrégulières du mois</b> : ${c.r.bills.map(x => `${esc(x.l.label)} ${eur(x.a, 0)} le ${dd(x.d)}${x.paid ? ' (payée ✓)' : x.fromRes >= x.a - 0.5 ? ' (payée par la provision)' : x.fromRes > 0.5 ? ` (${eur(x.fromRes, 0)} par la provision)` : ''}`).join(', ')}.</span></div>` : ''}
+      ${c.pro && c.left < -1 ? `<div class="pl-reserve">${ic('jar', 2)}<span><b>Compte pro à compléter</b> : il manque ${eur(-c.left, 0)} ce mois-ci, à virer depuis le compte privé. Les dépenses mixtes (voiture, énergie…) sont payées en entier par le compte pro ; seule leur part pro est déductible.</span></div>` : ''}
       ${c.pro && c.taxInLines ? `<p class="muted small" style="margin:10px 0 0">Impôt : déjà prévu dans tes lignes, pas d'estimation ajoutée.</p>` : ''}
     </section>`).join('')}
     <p class="muted small" style="margin:0 4px">Les dépenses et revenus sans date (courses, carburant…) sont comptés pour un mois moyen. Touche « Mis de côté » sur l'accueil quand tu as viré tes provisions : l'appli sait alors ce que contient ta réserve.</p>
@@ -2407,29 +2427,38 @@ const privMonthly = l => isActive(l) ? yearlyRaw(l) * (1 - proPart(l)) / 12 : 0;
 function potCommun(){
   const P = people(); if(P.length < 2) return null;
   const sp = state.meta.split || { mode:'equal' }, mode = SPLIT_MODES[sp.mode] ? sp.mode : 'equal';
-  const act = state.lines.filter(isActive), mine = u => act.filter(l => whoOf(l) === u);
+  const act = state.lines.filter(l => isActive(l)), mine = u => act.filter(l => whoOf(l) === u);
+  const proOwners = P.filter(u => mine(u).some(l => l.kind === 'income' && proPart(l) > 0)), single = proOwners.length === 1 ? proOwners[0] : null;
+  const viaPro = l => fromPro(l) && (whoOf(l) || single);                 // payée en entier par un compte pro
   const common = act.filter(l => !whoOf(l));
+  // Coût commun (part privée), y compris la part privée des dépenses communes payées par un compte pro
   const out = sum(common.filter(l => l.kind === 'expense'), privMonthly), inn = sum(common.filter(l => l.kind === 'income'), privMonthly);
-  const need = Math.max(0, out - inn);
-  // Activité indépendante : le résultat (après impôt estimé) revient à la personne qui l'exerce.
-  // Les parts pro des lignes communes sont rattachées à cette personne si elle est seule à avoir des revenus pro.
-  const proOwners = P.filter(u => mine(u).some(l => l.kind === 'income' && proPart(l) > 0));
-  const proLines = u => act.filter(l => proPart(l) > 0 && (whoOf(l) === u || (!whoOf(l) && proOwners.length === 1 && proOwners[0] === u)));
-  const proM = l => yearlyRaw(l) * proPart(l) / 12;
+  const total = Math.max(0, out - inn);
+  const proLines = u => act.filter(l => proPart(l) > 0 && (whoOf(l) === u || (!whoOf(l) && single === u)));
+  const m = l => yearlyRaw(l) / 12;
   const row = u => {
-    const inc = sum(mine(u).filter(l => l.kind === 'income'), privMonthly), persOut = sum(mine(u).filter(l => l.kind === 'expense'), privMonthly);
-    const PL = proLines(u), R = sum(PL.filter(l => l.kind === 'income'), proM) - sum(PL.filter(l => l.kind === 'expense'), proM);
+    const inc = sum(mine(u).filter(l => l.kind === 'income'), privMonthly);
+    const persOut = sum(mine(u).filter(l => l.kind === 'expense' && !viaPro(l)), privMonthly);   // le privé payé par le pro sort du compte pro
+    const PL = proLines(u);
+    const proIn = sum(PL.filter(l => l.kind === 'income'), l => m(l) * proPart(l));
+    const proCash = sum(PL.filter(l => l.kind === 'expense'), l => m(l) * (viaPro(l) ? 1 : proPart(l)));   // ce qui sort du compte pro
+    const R = proIn - sum(PL.filter(l => l.kind === 'expense'), l => m(l) * proPart(l));               // résultat fiscal
+    const taxInLines = PL.some(l => l.kind === 'expense' && lineHas(l, TAX_KW));
     const hasCotis = PL.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
-    const pro = R > 0 ? (hasCotis ? R * 0.6 : R * (1 - 0.205) * 0.6) : R;
-    return { uid:u, inc, persOut, R, pro, avail: inc + pro };
+    const tax = taxInLines || R <= 0 ? 0 : (hasCotis ? R * 0.4 : R * 0.205 + R * 0.795 * 0.4);
+    const paidCommon = sum(common.filter(l => l.kind === 'expense' && viaPro(l) && single === u), privMonthly);   // part privée commune payée par son pro
+    const pro = proIn ? proIn - proCash - tax : -proCash;
+    return { uid:u, inc, persOut, R, pro, tax, taxInLines, paidCommon, avail: inc + pro + paidCommon };
   };
   const rows = P.map(row), tot = sum(rows, r => Math.max(0, r.avail));
   let w;
   if(mode === 'income' && tot > 0) w = r => Math.max(0, r.avail) / tot;
   else if(mode === 'custom'){ const sh = sp.shares || {}, t = sum(P, u => +sh[u] || 0); w = r => t ? (+sh[r.uid] || 0) / t : 1 / P.length; }
   else w = () => 1 / P.length;
-  rows.forEach(r => { r.pct = w(r); r.amount = need * r.pct; r.left = r.avail - r.persOut - r.amount; });
-  return { mode, need, out, inn, rows, noIncome: mode === 'income' && tot <= 0 };
+  // Chacun doit sa part du coût commun ; ce que son compte pro paie déjà est déduit de son virement.
+  rows.forEach(r => { r.pct = w(r); r.share = total * r.pct; r.amount = r.share - r.paidCommon; r.left = r.avail - r.persOut - r.share; });
+  const paidByPro = sum(rows, r => r.paidCommon);
+  return { mode, need: total - paidByPro, total, paidByPro, out, inn, rows, noIncome: mode === 'income' && tot <= 0 };
 }
 function potCard(){
   const pc = potCommun(); if(!pc || !(pc.out > 0)) return '';
@@ -2440,11 +2469,11 @@ function potCard(){
     <div class="pot-rows">${pc.rows.map(r => `<div class="pot-row">${avatar(r.uid, 'sm')}<span class="grow"><b>${esc(firstName(r.uid))}</b><span class="muted small">${Math.round(r.pct*100)} %${r.inc || r.pro ? ` · reste perso <span style="${r.left < 0 ? 'color:var(--red)' : ''}">${eur(r.left, 0)}</span>` : ''}</span></span><span class="num pot-amt">${eur(r.amount)}</span></div>`).join('')}</div>
     ${neg.length && pc.mode !== 'income' ? `<div class="pot-warn">${jet('alerte', 44)}<div><b>${neg.map(r => esc(firstName(r.uid))).join(' et ')} dépasserai${neg.length > 1 ? 'en' : ''}t ${neg.length > 1 ? 'leurs' : 'ses'} revenus</b><span class="muted small">Avec des revenus différents, la répartition selon les revenus est plus juste : chacun garde la même part de ce qu'il gagne.</span><button class="link" data-act="split-income">Répartir selon les revenus</button></div></div>` : ''}
     <details class="pot-det"><summary>Détail du calcul</summary>
-      <div class="pd-block">${line('Dépenses communes (part privée)', -pc.out)}${pc.inn ? line('Rentrées communes', pc.inn) : ''}${line('À couvrir par le pot commun', pc.need, true)}</div>
+      <div class="pd-block">${line('Dépenses communes (part privée)', -pc.out)}${pc.inn ? line('Rentrées communes', pc.inn) : ''}${pc.paidByPro ? line('Déjà payé par un compte pro (part privée des dépenses mixtes)', pc.paidByPro) : ''}${line('À virer sur le compte commun', pc.need, true)}</div>
       ${(() => { const avail = pc.inn + sum(pc.rows, r => r.avail), spend = pc.out + sum(pc.rows, r => r.persOut), left = avail - spend;
-        return `<div class="pd-block"><div class="pd-h">Le foyer, au total</div>${line('Revenus du foyer (part privée, activité après impôt estimé)', avail)}${line('Dépenses communes et perso (épargne comprise)', -spend)}${line('Reste du foyer', left, true)}
+        return `<div class="pd-block"><div class="pd-h">Le foyer, au total</div>${line('Revenus du foyer (part privée, activité après ses frais)', avail - sum(pc.rows, r => r.paidCommon))}${line('Dépenses communes et perso (épargne comprise)', -(spend - sum(pc.rows, r => r.paidCommon)))}${line('Reste du foyer', left, true)}
           <p class="muted small" style="margin:6px 0 0">${left < 0 ? `Quelle que soit la répartition, il manque ${eur(-left, 0)} par mois à deux : la répartition ne fait que montrer qui le porte.` : `À deux, il reste ${eur(left, 0)} par mois : la répartition décide comment ce reste se partage.`}</p></div>`; })()}
-      ${pc.rows.map(r => `<div class="pd-block"><div class="pd-h">${esc(firstName(r.uid))}</div>${line('Revenus attribués (part privée)', r.inc)}${r.R ? line(r.R > 0 ? "Résultat de l'activité, après impôt estimé" : "Perte de l'activité (lignes Pro sans revenu pro ?)", r.pro) : ''}${line('Dépenses attribuées (part privée)', -r.persOut)}${line(`Pot commun (${Math.round(r.pct*100)} %)`, -r.amount)}${line('Reste perso', r.left, true)}</div>`).join('')}
+      ${pc.rows.map(r => `<div class="pd-block"><div class="pd-h">${esc(firstName(r.uid))}</div>${line('Revenus attribués (part privée)', r.inc)}${r.pro || r.R ? line(r.pro >= 0 ? `Ce que laisse l'activité${r.tax ? ', après impôt estimé' : ''}` : "Perte de l'activité (lignes Pro sans revenu pro ?)", r.pro + r.paidCommon) : ''}${line('Dépenses attribuées payées en privé', -r.persOut)}${line(`Part du pot commun (${Math.round(r.pct*100)} %)`, -r.share)}${r.paidCommon ? `<div class="pd-l"><span>dont payé par ton compte pro : ${eur(r.paidCommon, 0)} · à virer : ${eur(r.amount, 0)}</span><b></b></div>` : ''}${line('Reste perso', r.left, true)}</div>`).join('')}
       <p class="muted small" style="margin:8px 0 0">Seules les lignes attribuées à une personne (« Pour qui ») comptent dans ses revenus et dépenses ; tout le reste est commun. Les montants annuels ou trimestriels sont lissés au mois.</p>
     </details>
     ${pc.noIncome ? `<p class="muted small" style="margin:10px 0 0">Pour répartir selon les revenus, attribue les salaires à chacun (« Pour qui » dans la ligne). En attendant, partage à parts égales.</p>`
@@ -2938,7 +2967,9 @@ function sheetNature(){
       <div class="range-l"><span>Part professionnelle</span><b class="num" id="f-pro-v">${s.pro} %</b></div>
       <input type="range" id="f-pro" min="5" max="95" step="5" value="${s.pro}" aria-label="Part professionnelle en pourcentage">
       <div class="muted small num" id="f-pro-eq">${y ? `≈ ${eur(y*s.pro/100)} pro et ${eur(y*(100-s.pro)/100)} privé par an` : 'Par exemple : voiture utilisée à 40 % pour l\'activité.'}</div></div></div>` : ''}
-    <p class="hint">${s.nature==='private' ? 'Compte uniquement dans le budget privé.' : s.nature==='pro' ? (s.kind==='income' ? 'Revenu de ton activité indépendante.' : 'Frais de ton activité, déductibles le cas échéant.') : 'La part pro compte dans la vue Pro, le reste dans la vue Privé.'}</p>`;
+    ${s.nature==='mixed' ? `<div style="margin-top:10px"><span class="flabel">Payé depuis</span><div class="seg" role="group" aria-label="Compte qui paie"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${s.payer==='perso'?100:0}%)"></span>
+      <button data-payer="pro" aria-pressed="${s.payer!=='perso'}">Compte pro</button><button data-payer="perso" aria-pressed="${s.payer==='perso'}">${s.who ? 'Compte privé' : 'Compte commun'}</button></div></div>` : ''}
+    <p class="hint">${s.nature==='private' ? 'Compte uniquement dans le budget privé.' : s.nature==='pro' ? (s.kind==='income' ? 'Revenu de ton activité indépendante.' : 'Frais de ton activité, déductibles le cas échéant.') : (s.payer==='perso' ? 'La part pro est déductible ; la dépense est payée par le compte ' + (s.who ? 'privé.' : 'commun.') : 'Payée en entier par le compte pro ; seule la part pro est déductible.')}</p>`;
   const r = $('#f-pro');
   if(r) r.addEventListener('input', () => { sheet.pro = +r.value; $('#f-pro-v').textContent = r.value + ' %';
     const v2 = parseAmount(sheet.amountStr), y2 = isFinite(v2) ? v2 * FREQ[sheet.freq].perYear : 0;
@@ -3075,6 +3106,7 @@ async function saveSheet(){
     cat: s.cat || (s.kind==='income'?'autres':'divers'), due: s.freq==='multi' ? '' : (s.due||''), end: (s.freq==='once' || s.freq==='multi') ? '' : (s.end||''), saved: isProvision({kind:s.kind,freq:s.freq}) ? Math.max(0, +s.saved||0) : 0,
     pro: s.nature==='private' ? 0 : s.nature==='pro' ? 100 : Math.min(95, Math.max(5, Math.round(+s.pro||50))),
     variable: !!s.variable,
+    payer: s.nature === 'mixed' && s.payer === 'perso' ? 'perso' : '',
     who: hasPeople() && people().includes(s.who) ? s.who : '',
     createdAt: s.createdAt || Date.now() };
   if(parts) line.parts = parts;
@@ -3105,6 +3137,7 @@ document.addEventListener('click', async e => {
   if(d.period) return setPeriod(d.period);
   if(d.scope){ state.scope = d.scope; ls.set('bf.scope', d.scope); if(state.route==='accueil' && t.classList.contains('link')) window.scrollTo({top:0, behavior:'smooth'}); return render(); }
   if(d.nature && sheet){ setNature(d.nature); return; }
+  if(d.payer && sheet){ sheet.payer = d.payer === 'perso' ? 'perso' : ''; sheetNature(); return; }
   if(d.fwho !== undefined && sheet){ sheet.who = d.fwho; sheetWho(); return; }
   if(d.who){ state.who = d.who; ls.set('bf.who', d.who); return render(); }
   if(d.kind && !d.act){ state.budgetKind = d.kind; return render(); }

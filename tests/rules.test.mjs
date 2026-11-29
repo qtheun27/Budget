@@ -348,3 +348,8 @@ test('paiement : montant pris sur la provision enregistré', async () => {
   await assertSucceeds(setDoc(doc(as('A'), 'households/h1/payments/l1_2027-03-01'), { line: 'l1', date: '2027-03-01', amount: 890, taken: 400, by: 'A', at: 1 }));
   await assertFails(setDoc(doc(as('A'), 'households/h1/payments/l1_2027-03-02'), { line: 'l1', date: '2027-03-02', amount: 890, taken: -1, by: 'A', at: 1 }));
 });
+
+test('ligne mixte : payée par le compte privé (payer = perso) acceptée, autre valeur refusée', async () => {
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/m1'), { ...line, pro: 50, payer: 'perso' }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/lines/m2'), { ...line, pro: 50, payer: 'voisin' }));
+});
