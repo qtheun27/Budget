@@ -330,6 +330,7 @@ button.row:hover{background:var(--fill2)}
 .hp-done svg{width:12px;height:12px}
 .hp-done.on{background:var(--green);color:#fff}
 .hp-note{margin-top:8px;font-size:12.5px;color:var(--fg2);background:var(--orange-soft);border-radius:10px;padding:7px 10px}
+.hp-split{display:block;margin-top:8px;font-size:13.5px}
 .hp-more{display:block;text-align:center;margin-top:6px;font-size:14px}
 .pl-sub{font-size:12px;font-weight:650;color:var(--fg2);margin-top:6px}
 .plan-col{padding:16px}
@@ -1006,7 +1007,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795985720' || 0;
+const BUILD = +'1795985969' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2013,6 +2014,7 @@ function viewFoyer(){
         <button class="btn primary press" data-act="invite" ${state.busy?'disabled':''}>${ic('plus',2.4)}Créer un code d'invitation</button>`}
     </section>
     ${tplEntry()}
+    ${people().length > 1 ? `<button class="card save-card press" data-act="split-open" style="text-align:left;width:100%"><span class="save-ic">${ic('users')}</span><span class="grow"><strong>Partage du pot commun</strong><br><span class="muted small">${SPLIT_MODES[(state.meta.split || {}).mode] || 'À parts égales'} · combien chacun verse sur le compte commun</span></span><span class="chev">${ic('chev')}</span></button>` : ''}
     ${helpEntry()}
     ${catsEntry()}
     ${isAdmin() ? adminEntry() : ''}
@@ -2208,6 +2210,7 @@ function planCard(){
         ${c.pot > 0 ? fig('Reçu des membres', c.pot, 'in') : c.pot < 0 ? fig('À virer au commun', -c.pot) : fig(c.pro ? 'Résultat' : 'Reste', c.left, c.left < 0 ? 'bad' : 'in')}
       </div>
       ${c.topUp ? `<div class="hp-note">Mois chargé : complément à verser au commun, ${c.topUp.map(t => `${esc(firstName(t.uid))} +${eur(t.a, 0)}`).join(', ')}.</div>` : ''}
+      ${c.key === 'common' ? `<button class="link hp-split" data-act="split-open">Partage du pot commun : ${SPLIT_MODES[(state.meta.split || {}).mode] ? SPLIT_MODES[state.meta.split.mode].toLowerCase() : 'à parts égales'} ›</button>` : ''}
     </div>`).join('')}
     <a class="link hp-more" href="#plan">Voir le détail ligne par ligne ›</a>
   </section>`;
