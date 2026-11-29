@@ -2211,28 +2211,34 @@ function balance(cols, pc){
   // 1. Comptes d'une même personne : le privé couvre le pro, ou l'inverse (seul : Privé ↔ Pro)
   const groups = persons.length ? persons.map(u => accts(u)) : [cols];
   groups.forEach(g => { g.filter(c => left[c.key] < -0.5).forEach(neg => { g.filter(c => c !== neg && left[c.key] > 0.5).forEach(pos => move(pos.key, neg.key, Math.min(left[pos.key], -left[neg.key]), pos.uid)); }); });
-  // 2. Compte commun : manque partagé à la proportion du pot commun, chacun selon ce qui lui reste
-  const cm = byKey.common;
+  // 2. Compte commun dans le rouge : chacun le complète pour que le reste final se partage comme le pot commun
+  //    (au prorata des revenus en mode « selon les revenus ») : jamais l'un à zéro pendant que l'autre garde tout.
+  const cm = byKey.common; let shared = '';
   if(cm && left.common < -0.5 && pc){
-    let need = -left.common; const avail = u => sum(accts(u), c => Math.max(0, left[c.key]));
-    const take = (u, a) => { accts(u).sort((x, y) => (x.pro - y.pro)).forEach(c => { const t = Math.min(a, Math.max(0, left[c.key])); if(t > 0.5){ move(c.key, 'common', t, u); a -= t; } }); };
-    const want = pc.rows.map(r => ({ u: r.uid, a: Math.min(need * r.pct, avail(r.uid)) }));
-    want.forEach(w => take(w.u, w.a));
-    need = -left.common; if(need > 0.5) persons.forEach(u => { if(need > 0.5){ const a = Math.min(need, avail(u)); take(u, a); need = -left.common; } });
+    shared = `Le reste se partage comme le pot commun (${SPLIT_MODES[pc.mode].toLowerCase()} : ${pc.rows.map(r => `${esc(firstName(r.uid))} ${Math.round(r.pct * 100)} %`).join(', ')}).`;
+    const T = sum(cols, c => left[c.key]);                          // ce qui reste au foyer, tous comptes confondus
+    const net = u => sum(accts(u), c => left[c.key]);
+    const plan = pc.rows.map(r => ({ u: r.uid, give: net(r.uid) - T * r.pct }));   // ce que chacun verse au commun (négatif : il reçoit)
+    plan.forEach(({ u, give }) => {
+      if(give > 0.5){ let a = give; accts(u).sort((x, y) => (x.pro - y.pro)).forEach(c => { const t = Math.min(a, Math.max(0, left[c.key])); if(t > 0.5){ move(c.key, 'common', t, u); a -= t; } });
+        if(a > 0.5){ const c = accts(u).find(x => !x.pro) || accts(u)[0]; move(c.key, 'common', a, u); } }
+      else if(give < -0.5){ const c = accts(u).find(x => !x.pro) || accts(u)[0]; move('common', c.key, -give, u); }
+    });
   }
   // 3. Des comptes d'une même personne encore dans le rouge (ex. pro) : l'autre personne n'y touche pas
   const rest = persons.length ? persons.map(u => ({ uid:u, a: sum(accts(u), c => left[c.key]) })) : [{ uid:null, a: sum(cols, c => left[c.key]) }];
   const total = sum(cols, c => left[c.key]);
-  return { moves, rest, common: cm ? left.common : 0, total };
+  return { moves, rest, common: cm ? left.common : 0, total, shared };
 }
 const acctLabel = (c, u) => { const p = !u ? 'le' : u === state.user?.uid ? 'ton' : 'son'; return c.key === 'common' ? 'le compte commun' : `${p} compte ${c.pro ? 'pro' : 'privé'}`; };
 function balanceHTML(bal){
-  const { moves, rest, common, total } = bal;
+  const { moves, rest, common, total, shared } = bal;
   const who = m => m.uid ? `<b>${esc(firstName(m.uid))}</b> : ` : '';
   return `<div class="bal">
     <div class="bal-h">${moves.length ? 'Pour que tout soit couvert ce mois-ci' : 'Tous les comptes sont couverts ce mois-ci'}</div>
     ${moves.map(m => `<div class="bal-m">${ic('chev', 2.4)}<span>${who(m)}virer <b class="num">${eur(m.a, 0)}</b> de ${acctLabel(m.from, m.uid)} vers ${acctLabel(m.to, m.uid)}</span></div>`).join('')}
     <div class="bal-rest">${rest.map(r => `<div class="bal-r${r.a < -0.5 ? ' bad' : ''}"><span>${r.uid ? `Reste à ${esc(firstName(r.uid))}` : 'Reste'}</span><b class="num">${r.a < 0 ? '−' : ''}${eur(Math.abs(r.a), 0)}</b></div>`).join('')}</div>
+    ${shared ? `<div class="muted small">${shared}</div>` : ''}
     ${total < -0.5 ? `<div class="bal-warn">Ensemble, il manque ${eur(-total, 0)} ce mois-ci : à prendre sur l'épargne ou la réserve de provisions.</div>` : common < -0.5 ? `<div class="bal-warn">Il manque encore ${eur(-common, 0)} sur le compte commun.</div>` : ''}
   </div>`;
 }
