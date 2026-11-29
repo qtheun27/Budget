@@ -1018,12 +1018,14 @@ function provisionState(l){
   const days = due ? Math.max(0, daysBetween(today0(), due)) : null;
   const monthsLeft = days==null ? 12 : Math.max(1, Math.ceil(days/30.44));
   const remaining = Math.max(0, amount - saved);
-  const needed = remaining / monthsLeft;
+  let needed = remaining / monthsLeft;
   const smooth = l.freq==='once' ? needed : yearlyRaw(l)/12;
   let expected = null;
   if(l.freq!=='once' && due){ const span = FREQ[l.freq].months*30.44; expected = amount * Math.min(1, Math.max(0, 1 - days/span)); }
   const ready = saved >= amount - 0.005;
-  const status = ready ? 'ready' : expected==null ? 'neutral' : (saved + 1 >= expected ? 'ok' : 'late');
+  let status = ready ? 'ready' : expected==null ? 'neutral' : (saved + 1 >= expected ? 'ok' : 'late');
+  // Souple : une enveloppe, jamais en retard ; on verse le rythme normal, sans rattrapage.
+  if(!ready && l.freq!=='once' && isFlex(l)){ status = 'flex'; needed = Math.min(remaining, smooth); }
   return {due, days, monthsLeft, saved, amount, remaining, needed, smooth, expected, status, pct: amount ? Math.min(1, saved/amount) : 0};
 }
 /* Détection de catégorie, du plus fort au plus faible :
@@ -1069,7 +1071,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1795989902' || 0;
+const BUILD = +'1795990217' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1851,7 +1853,7 @@ function viewProvisions(){
     <div class="prog-l" style="margin-top:8px"><span>Déjà provisionné <b class="num">${eur(saved,0)}</b></span><span>Objectif <b class="num">${eur(target,0)}</b></span></div>
   </section>
   <div class="pgrid">${L.map(({l,s})=>{
-    const chip = s.status==='ready' ? '<span class="pill good">Prêt</span>' : s.status==='ok' ? '<span class="pill good">Dans les temps</span>' : s.status==='late' ? `<span class="pill warn">−${eur(s.expected - s.saved,0)}</span>` : '<span class="pill info">En cours</span>';
+    const chip = s.status==='ready' ? '<span class="pill good">Prêt</span>' : s.status==='ok' ? '<span class="pill good">Dans les temps</span>' : s.status==='flex' ? `<span class="pill info">Enveloppe ${eur(s.saved,0)}</span>` : s.status==='late' ? `<span class="pill warn">−${eur(s.expected - s.saved,0)}</span>` : '<span class="pill info">En cours</span>';
     const push = Math.min(s.remaining, Math.max(s.needed, 0));
     return `<article class="card pcard">
       <button class="pcard-h press" data-edit="${esc(l.id)}" style="text-align:left">${tile(l.cat)}<span class="grow"><div class="t">${esc(l.label)}${isFlex(l) ? '<span class="ttag">Souple</span>' : ''}</div>
