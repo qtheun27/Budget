@@ -324,6 +324,16 @@ button.row:hover{background:var(--fill2)}
 .bal-r span{font-size:12.5px;color:var(--fg2)}
 .bal-r b{font-size:22px;color:var(--green)}
 .bal-r.bad{background:var(--red-soft)}.bal-r.bad b{color:var(--red)}
+.td{display:flex;flex-direction:column;gap:14px;margin-top:6px}
+.td-s{display:flex;gap:12px;align-items:flex-start}
+.td-n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+.td-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}.td-t{font-size:16px;margin-top:2px}
+.td-r{display:flex;align-items:center;gap:8px;font-size:14.5px}.td-r>span{flex:1;min-width:0}.td-r small{color:var(--fg2);font-size:12.5px}
+.td-r .hp-done{position:static;margin:0;background:var(--accent-soft,rgba(10,102,255,.1))}.td-r .hp-done.on{background:var(--green)}
+.td-frees{display:flex;gap:8px;flex-wrap:wrap}.td-free{flex:1;min-width:120px;background:var(--green-soft);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column}
+.td-free span{font-size:13px;color:var(--fg2)}.td-free b{font-size:24px;color:var(--green)}.td-free.zero{background:var(--fill,rgba(120,120,128,.12))}.td-free.zero b{color:var(--fg)}
+.td-warn{display:flex;gap:8px;font-size:13.5px;background:var(--orange-soft);border-radius:10px;padding:8px 10px}.td-warn svg{width:16px;height:16px;flex:none;margin-top:2px;color:var(--orange)}
+.yp-h{margin-top:18px;padding-top:12px;border-top:.5px solid var(--sep)}
 .yp-sum{font-size:13px;background:var(--green-soft);border-radius:10px;padding:8px 10px;margin-top:10px}
 .yp-l{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:6px 0}.yp-l svg{width:15px;height:15px;flex:none;margin-top:3px;color:var(--accent)}
 .yp-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;height:120px;margin-top:14px}
@@ -1676,7 +1686,6 @@ function viewHome(){
     <div class="col">
       ${jetTip(T, up)}
       ${planCard()}
-      ${yearCard()}
       <section>
         <div class="card-h" style="padding:0 4px;margin:4px 0 8px"><h2>Prochaines échéances</h2><a class="link" href="#echeancier">Échéancier</a></div>
         <div class="list">${up.length ? up.map(({l,d,amt,part})=>`<button class="row press row-pay" data-edit="${esc(l.id)}">
@@ -2269,7 +2278,8 @@ function planColumns(off = 0){
     c.out = c.toPay + c.toSet;                    // ce qui sort du compte pendant la période
     c.left = c.inc + c.pot - c.out;
   });
-  return { cols, month: per.month, year: per.year, multi, per, reserve, bal: balance(cols, pc) };
+  // Les factures obligatoires du mois dont la provision n'est pas prête se paient avec l'argent du mois : elles comptent dans les virements.
+  return { cols, month: per.month, year: per.year, multi, per, reserve, bal: balance(cols.map(c => ({ ...c, left: c.left - c.late })), pc) };
 }
 /** Virements pour que chaque compte soit couvert : d'abord entre les comptes d'une même personne,
  *  puis vers le compte commun (à la proportion du pot commun, chacun selon ce qui lui reste). */
@@ -2322,26 +2332,23 @@ function balanceHTML(bal){
     Résultat d'un mois = reste après provisions et pot commun, moins les provisions obligatoires en retard.
     À garder ce mois-ci = le plus gros trou cumulé à venir (somme des mois suivants, mois par mois). */
 let yearCache = { k:'', v:null };
-function yearPlan(){
-  const k = [today0().toDateString(), state.lines.map(l => `${l.id}:${l.updatedAt || ''}:${l.saved || 0}`).join(), Object.keys(state.payments || {}).length, Object.keys(state.deposits || {}).length, JSON.stringify(state.meta.split || {})].join('|');
+function yearPlan(start = 0){
+  const k = [start, today0().toDateString(), state.lines.map(l => `${l.id}:${l.updatedAt || ''}:${l.saved || 0}`).join(), Object.keys(state.payments || {}).length, Object.keys(state.deposits || {}).length, JSON.stringify(state.meta.split || {})].join('|');
   if(yearCache.k === k) return yearCache.v;
-  const pc = potCommun(), pct = u => { const r = pc && pc.rows.find(x => x.uid === u); return r ? r.pct : 1 / Math.max(1, people().length); };
   const months = [];
-  for(let off = 0; off < 12; off++){
+  for(let off = start; off < start + 12; off++){
     const P = planColumns(off), b = P.bal, by = {};
     b.rest.forEach(r => { by[r.uid || 'all'] = r.a; });
-    b.late.forEach(x => { if(x.c.uid) by[x.c.uid] = (by[x.c.uid] || 0) - x.a;
-      else Object.keys(by).forEach(u => { by[u] -= x.a * (u === 'all' ? 1 : pct(u)); }); });
-    months.push({ off, month: P.month, year: P.year, by, tot: b.total - b.lateTot });
+    months.push({ off, month: P.month, year: P.year, by, tot: b.total });
   }
   const who = Object.keys(months[0].by);
   const plan = who.map(u => {
     const r = months.map(m => m.by[u] || 0);
     let cum = 0, keep = 0, until = null;
     for(let j = 1; j < r.length; j++){ cum += r[j]; if(-cum > keep + 0.5){ keep = -cum; until = j; } }
-    const now = r[0], hard = until ? months.slice(1, until + 1).filter(m => (m.by[u] || 0) < -0.5) : [];
-    return { uid: u === 'all' ? null : u, now, keep, until, hard,
-      kept: Math.max(0, Math.min(now, keep)), free: Math.max(0, now - keep), fromSav: Math.max(0, keep - Math.max(0, now)) + Math.max(0, -now) };
+    const now = r[0];
+    return { uid: u === 'all' ? null : u, now, keep, until: until != null ? months[until] : null,
+      kept: Math.max(0, Math.min(now, keep)), free: Math.max(0, now - keep), short: Math.max(0, keep - Math.max(0, now)) + Math.max(0, -now) };
   });
   return (yearCache = { k, v: { months, plan } }).v;
 }
@@ -2371,25 +2378,53 @@ function yearCard(){
 }
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
 const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
+/** Le plan du mois en actions : virer, laisser, mettre de côté, puis ce qui est vraiment libre. */
+function todoHTML(P, off){
+  const { cols, bal } = P, Y = yearPlan(Math.max(0, off)), multi = cols.some(c => c.uid);
+  const nm = u => u ? esc(firstName(u)) : '';
+  const accName = c => c.key === 'common' ? 'Commun' : multi ? `${nm(c.uid)} ${c.pro ? 'pro' : 'privé'}` : (c.pro ? 'Pro' : 'Privé');
+  const to = (c, u) => c.key === 'common' ? 'le compte commun' : `${u && c.uid === u ? 'ton' : 'le'} compte ${c.pro ? 'pro' : 'privé'}`;
+  // 1. Virements : part du pot commun + compensations, regroupés par trajet
+  const tr = [];
+  const add = (from, toC, a, u) => { a = Math.round(a); if(a < 1) return; const t = tr.find(x => x.from.key === from.key && x.to.key === toC.key); if(t) t.a += a; else tr.push({ from, to: toC, a, u }); };
+  const common = cols.find(c => c.key === 'common');
+  if(common) cols.filter(c => c.uid && c.pot < -0.5).forEach(c => add(c, common, -c.pot, c.uid));
+  bal.moves.forEach(m => add(m.from, m.to, m.a, m.uid));
+  // Un aller-retour avec le commun (je vire, puis le commun me rend) devient un seul virement net
+  tr.slice().forEach(back => { if(back.from.key !== 'common') return; const go = tr.find(x => x.to.key === 'common' && x.from.key === back.to.key);
+    if(!go) return; const d = go.a - back.a; tr.splice(tr.indexOf(back), 1); if(d >= 1) go.a = d; else { tr.splice(tr.indexOf(go), 1); if(d <= -1) tr.push({ ...back, a: -d }); } });
+  const acc = (c, u) => c.key === 'common' ? 'commun' : `${multi && c.uid !== u ? `${nm(c.uid)} ` : ''}${c.pro ? 'pro' : 'privé'}`;
+  const step = (n, title, body) => body ? `<div class="td-s"><span class="td-n">${n}</span><div class="td-b"><b class="td-t">${title}</b>${body}</div></div>` : '';
+  const row = (txt, amt, extra = '') => `<div class="td-r"><span>${txt}</span><b class="num">${eur(amt, 0)}</b>${extra}</div>`;
+  let n = 0;
+  const s1 = tr.length ? tr.map(t => row(`${multi && t.u ? `<b>${nm(t.u)}</b> · ` : ''}${acc(t.from, t.u)} → ${acc(t.to, t.u)}`, t.a)).join('') : '';
+  const s2 = cols.filter(c => c.toPay + c.late > 0.5).map(c => row(accName(c) + (c.late > 0.5 ? ` <small>dont ${eur(c.late, 0)} de provision pas prête</small>` : ''), c.toPay + c.late)).join('');
+  const kept = Y.plan.filter(p => p.kept > 0.5);
+  const s3 = cols.filter(c => c.toSet > 0.5).map(c => row(`${accName(c)} <small>provisions${c.save > 0.5 ? ' et épargne' : ''}</small>`, c.toSet,
+      c.prov > 0.5 && off === 0 ? `<button class="hp-done press${c.done ? ' on' : ''}" data-act="plan-saved" data-col="${esc(c.key)}" aria-pressed="${c.done}">${ic('check', 2.6)}${c.done ? 'Fait' : 'Fait ?'}</button>` : '')).join('')
+    + kept.map(p => row(`${p.uid ? `<b>${nm(p.uid)}</b> · ` : ''}pour les mois difficiles <small>jusqu'en ${MONTHS_L[p.until.month]}</small>`, p.kept)).join('');
+  const free = Y.plan.map(p => `<div class="td-free${p.free > 0.5 ? '' : ' zero'}"><span>${p.uid ? nm(p.uid) : 'Libre'}</span><b class="num">${eur(p.free, 0)}</b></div>`).join('');
+  const warn = Y.plan.filter(p => p.short > 0.5).map(p => `<div class="td-warn"><span>${p.uid ? `<b>${nm(p.uid)}</b> : ` : ''}${p.now < -0.5 ? `ce mois-ci il manque <b>${eur(-p.now, 0)}</b>` : `il manquera <b>${eur(p.short, 0)}</b> d'ici ${MONTHS_L[p.until.month]}`} : à prendre sur votre épargne actuelle, ou à économiser.</span></div>`).join('');
+  const steps = [['Virer dès le salaire', s1], ['Laisser sur le compte pour les factures', s2], ['Mettre de côté (compte épargne)', s3]].filter(x => x[1]);
+  return `<div class="td">
+    ${steps.map(([t, b]) => step(++n, t, b)).join('')}
+    <div class="td-s last"><span class="td-n">${++n}</span><div class="td-b"><b class="td-t">Vraiment libre à dépenser</b><div class="td-frees">${free}</div>${warn}</div></div>
+  </div>`;
+}
 function planCard(){
   if(!state.lines.length) return '';
-  const off = Math.max(-1, Math.min(3, state.planOff || 0)), P = planColumns(off), { cols, month, per } = P;
-  const fig = (label, v, cls = '') => `<div class="hp-f ${cls}"><span>${label}</span><b class="num">${eur(v, 0)}</b></div>`;
+  const off = Math.max(-1, Math.min(3, state.planOff || 0)), P = planColumns(off), { month, per } = P;
+  const Y = yearPlan(Math.max(0, off)), mx = Math.max(1, ...Y.months.map(m => Math.abs(m.tot)));
   return `<section class="card hp">
     <div class="hp-top"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
-      <a href="#plan" class="hp-title"><h2>${MONTHS_CAP(month)} : ce qu'il faut</h2><span class="muted small">${per.calendar ? 'du 1er au dernier jour du mois' : `${periodText(per)} · le salaire du ${per.D} paie ce mois`}</span></a>
+      <a href="#plan" class="hp-title"><h2>${MONTHS_CAP(month)} : à faire</h2><span class="muted small">${per.calendar ? 'du 1er au dernier jour du mois' : `${periodText(per)} · le salaire du ${per.D} paie ce mois`}</span></a>
       <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
-    ${cols.map(c => `<div class="hp-acc">
-      <div class="hp-name">${planAvatar(c)}<b>${planName(c)}</b>${c.left < -1 ? `<span class="pill warn">il manque ${eur(-c.left, 0)}</span>` : ''}${c.late > 0.5 ? `<span class="pill bad-soft">retard ${eur(c.late, 0)}</span>` : ''}</div>
-      <div class="hp-figs">
-        ${fig('À avoir pour payer', c.toPay)}
-        <div class="hp-f save"><span>À mettre de côté</span><b class="num">${eur(c.toSet, 0)}</b>${c.prov > 0.5 && off === 0 ? `<button class="hp-done press${c.done ? ' on' : ''}" data-act="plan-saved" data-col="${esc(c.key)}" aria-pressed="${c.done}">${ic('check', 2.6)}${c.done ? 'Fait' : "C'est fait"}</button>` : ''}</div>
-        ${c.pot > 0 ? fig('Reçu des membres', c.pot, 'in') : c.pot < 0 ? fig('À virer au commun', -c.pot) : fig(c.pro ? 'Résultat' : 'Reste', c.left, c.left < 0 ? 'bad' : 'in')}
-      </div>
-      ${c.key === 'common' ? `<button class="link hp-split" data-act="split-open">Partage du pot commun : ${SPLIT_MODES[(state.meta.split || {}).mode] ? SPLIT_MODES[state.meta.split.mode].toLowerCase() : 'à parts égales'} ›</button>` : ''}
-    </div>`).join('')}
-    ${balanceHTML(P.bal)}
-    <a class="link hp-more" href="#plan">Voir le détail ligne par ligne ›</a>
+    ${todoHTML(P, off)}
+    <div class="yp-h muted small">Les 12 prochains mois du foyer</div>
+    <div class="yp-bars" role="img" aria-label="Résultat du foyer mois par mois">${Y.months.map(m => `<div class="yp-b${m.tot < -0.5 ? ' neg' : ''}${m.off === Math.max(0, off) ? ' now' : ''}" title="${MONTHS_CAP(m.month)} : ${m.tot < 0 ? '−' : '+'}${eur(Math.abs(m.tot), 0)}">
+      <em>${m.tot >= 0 ? `<i style="height:${Math.max(3, m.tot / mx * 100)}%"></i>` : ''}</em><em class="dn">${m.tot < 0 ? `<i style="height:${Math.max(3, -m.tot / mx * 100)}%"></i>` : ''}</em><span>${MONTHS[m.month].replace('.', '').slice(0, 4)}</span></div>`).join('')}</div>
+    <p class="muted small" style="margin:6px 0 0">Au-dessus : mois avec de l'argent en plus. En dessous : mois qu'il faut couvrir avec ce qu'on a gardé.</p>
+    <a class="link hp-more" href="#plan">Voir le détail par compte ›</a>
   </section>`;
 }
 function viewPlan(){
@@ -2406,7 +2441,7 @@ function viewPlan(){
     <div class="jet-say">${jet('reflechit', 76)}<div class="jet-bubble">Pour chaque compte, deux chiffres
       <small><b>À avoir pour payer</b> : ce qui sort du compte ce mois-ci. <b>À mettre de côté</b> : la provision des factures irrégulières (1/12 d'une facture annuelle…) et l'épargne. Le jour où une facture irrégulière tombe, c'est la provision qui la paie ; si elle ne suffit pas encore, le manque est ajouté à « à avoir ».${per.calendar ? '' : ` Ton mois commence le ${D} : le salaire paie le mois qui suit.`}</small></div></div>
     <div class="field plan-day"><div class="frow"><span>Le mois commence le</span><select id="plan-day" aria-label="Jour de début du mois budgétaire"><option value="0"${auto ? ' selected' : ''}>${auto ? `${D} (jour du salaire)` : 'Automatique (jour du salaire)'}</option>${Array.from({ length:28 }, (_, i) => i + 1).map(d => `<option value="${d}"${!auto && d === D ? ' selected' : ''}>${d}${d === 1 ? ' (du 1er au 31)' : ''}</option>`).join('')}</select></div></div>
-    <section class="card">${balanceHTML(PC.bal)}</section>
+    <section class="card"><h2 style="margin:0 0 10px">À faire</h2>${todoHTML(PC, off)}</section>
     ${scopeNow() !== 'pro' ? potCard() : ''}
     ${cols.map(c => `<section class="card plan-col">
       <div class="plan-h">${planAvatar(c)}<div class="grow"><h2>${planName(c)}</h2><span class="muted small">${c.key === 'common' ? 'Dépenses partagées du foyer' : c.pro ? `Activité indépendante de ${esc(c.title)}` : multi ? `Revenus et dépenses attribués à ${esc(c.title)}` : c.sub}</span></div></div>
