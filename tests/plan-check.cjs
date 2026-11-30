@@ -15,7 +15,12 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
       MP.free.forEach(f=>chk(f.free>=-0.5 && isFinite(f.free), `${tag} : libre négatif ou invalide`));
       if(MP.MI.key==='serre') MP.accounts.forEach(a=>(a.cur||[]).forEach(x=>chk(!(isEnvie(x.l) && x.l.keep!==true), `${tag} : l'envie « ${x.l.label} » est comptée dans À payer`)));
-      MP.P.cols.forEach(c=>c.r.cur.forEach(x=>chk(!isEnv(x.l), `${tag} : « ${x.l.label} » est mis de côté mais compté dans À payer`)));
+      // « De côté » = seulement l'anticipation : virements vers la réserve (+ impôt estimé)
+      chk(Math.abs(T.side - sum(MP.transfers.filter(t=>t.to.key===RES.key),t=>t.a) - (MP.MI.key==='serre' ? sum(MP.P.cols,c=>c.tax) : 0)) < 1.5, `${tag} : De côté contient autre chose que l'anticipation`);
+      MP.transfers.filter(t=>t.to.key===RES.key).forEach(t=>t.det.forEach(x=>chk(!/pargne/.test(x.t), `${tag} : de l'épargne part dans la réserve`)));
+      if(MP.MI.key==='serre'){ const payTxt = JSON.stringify(moisDetail(MP,'tout','pay'));
+        MP.P.cols.forEach(c=>c.r.bills.filter(x=>x.flex && !x.paid && x.l.keep===true).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)) , `${tag} : l'envie gardée « ${x.l.label} » du ${x.d.getDate()}/${x.d.getMonth()+1} n'est pas dans À payer`)));
+        MP.P.cols.forEach(c=>c.r.save.filter(x=>keepsInSerre(x.l)).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)), `${tag} : l'épargne gardée « ${x.l.label} » n'est pas dans À payer`))); }
       MP.transfers.forEach(t=>chk(t.a>=1 && isFinite(t.a), `${tag} : virement invalide ${t.a}`));
       if(off===0){ const j=jetLine(MP), want=eur(Math.max(0,Math.round(T.rest)),0); chk(MP.warn.length || j.includes(want), `${tag} : Jet annonce un autre reste que ${want}`); }
       // mois suivant cohérent : ce qui est gardé se retrouve dans la réserve
@@ -31,8 +36,10 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   if(MP0.MI.key==='serre'){ const r0=moisTotals(MP0,'tout').rest;
     keepable().filter(l=>!keepsInSerre(l)).forEach(l=>{ const lines=base.map(x=>x.id===l.id?{...x,keep:true}:x); state.lines=lines; reset(); const MP=monthPlan(0), r1=moisTotals(MP,'tout').rest;
       const P0=planColumns(0), m = sum(P0.cols, c => sum([...c.r.cur, ...c.r.prov, ...c.r.save].filter(x=>x.l.id===l.id), x=>x.a)); run('garde '+l.label, lines, null);
-      chk(MP.warn.length || Math.abs((r0-r1)-m) < 2, `garder « ${l.label} » (${Math.round(m)} €/mois) change le reste de ${Math.round(r0-r1)} €`); });
+      if(!isProvision(l)) chk(MP.warn.length || Math.abs((r0-r1)-m) < 2, `garder « ${l.label} » (${Math.round(m)} €/mois) change le reste de ${Math.round(r0-r1)} €`);
+      else chk(r1 <= r0 + 0.5, `garder « ${l.label} » augmente le reste`); });
   }
+  { const lines=base.map(x=>canKeep(x)?{...x,keep:true}:x); run('tout gardé', lines, null); }
   return { n: ok.n, fails };
  }, D);
  console.log(`${res.n} vérifications, ${res.fails.length} échec(s)`); res.fails.slice(0,25).forEach(f=>console.log(' ✗ '+f)); if(errs.length) console.log(errs);

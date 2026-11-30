@@ -26,10 +26,11 @@ Comment fonctionne l'appli :
 - Provision obligatoire = facture à date fixe (assurance, taxe, TVA). Provision souple = enveloppe (vêtements, cadeaux, coiffeur) : on dépense ce qu'il y a dedans, jamais plus.
 - « Libre à dépenser » = ce qui reste vraiment après factures, provisions et argent gardé pour les mois plus faibles.
 - L'appli choisit seule un mode selon les chiffres :
-  · Serré : même en lissant l'année, un mois manquerait d'argent. On paie ce qui tombe (factures à date en entier le mois où elles tombent), on garde seulement ce qu'il faut pour les 3 mois suivants, en répartissant pour que le reste soit à peu près stable ; envies (provisions souples) et épargne à zéro, sauf les lignes « gardées » (l'épargne-pension l'est d'office). Objectif : passer en Équilibré.
+  · Serré : même en lissant l'année, un mois manquerait d'argent. On paie ce qui tombe (factures à date en entier le mois où elles tombent), on garde seulement ce qu'il faut pour les 6 mois suivants (« De côté » = uniquement cette anticipation), en répartissant pour que le reste soit à peu près stable ; envies et épargne à zéro, sauf les lignes « gardées » (l'épargne-pension l'est d'office). Tout ce qui est gardé est « à payer » : envies mensuelles chaque mois, envies à date en entier le mois où elles tombent, épargne chaque mois. Objectif : passer en Équilibré.
   · Équilibré : tout est lissé sur l'année, la réserve paie les grosses factures.
   · Ça respire : marge d'au moins 10 % des revenus et coussin de 3 mois de charges : proposer d'investir une partie (épargne-pension, projets, apport pour un bien à louer, placement long terme).
 - « Point de départ » : épargne disponible (couvre les mois durs) et dette (découvert, carte de crédit) remboursée en premier.
+- Provision = dépense tous les 2 mois ou plus (bimestrielle, trimestrielle, semestrielle, annuelle, ponctuelle). En Équilibré elle est lissée chaque mois ; en Serré elle compte en entier le mois où elle tombe.
 - L'accueil « Mon mois » montre 4 chiffres (Rentrées, À payer, De côté, Reste), filtrables par compte, et une liste « À faire » à cocher (payer, virer, mettre de côté).
 
 Règles :
