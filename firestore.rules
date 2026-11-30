@@ -156,7 +156,8 @@ service cloud.firestore {
 
     // Point de départ du foyer : épargne disponible et dette à rembourser (montants en euros).
     function validStart(s) {
-      return s is map && s.keys().hasOnly(['sav', 'debt', 'at'])
+      return s is map && s.keys().hasOnly(['sav', 'debt', 'at', 'who'])
+        && (!('who' in s) || (s.who is string && s.who.size() <= 128))
         && s.sav is number && s.sav >= 0 && s.sav < 10000000
         && s.debt is number && s.debt >= 0 && s.debt < 10000000
         && (!('at' in s) || s.at is number);

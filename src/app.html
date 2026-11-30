@@ -392,7 +392,7 @@ button.row:hover{background:var(--fill2)}
 .m-det-r{display:flex;justify-content:space-between;gap:10px;font-size:14px}.m-det-r span{color:var(--fg2)}
 .m-todo{display:flex;flex-direction:column;gap:10px}.m-todo-h{display:flex;justify-content:space-between;align-items:baseline}.m-todo-h h2{margin:0;font-size:19px}
 .td-g{display:flex;flex-direction:column;gap:6px}.td-gt{font-size:12px;font-weight:700;color:var(--fg2);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
-.td-i{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 10px;border-radius:14px;background:var(--fill2,rgba(120,120,128,.06))}.td-i.ok{opacity:.6}
+.td-i{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 10px;border-radius:14px;background:var(--fill2,rgba(120,120,128,.06))}.td-i.ok{opacity:.6}.td-i.paused{opacity:.85}.td-keep{flex:none;height:34px;padding:0 12px;font-size:13.5px}
 .td-i>.num{font-size:15px;white-space:nowrap}.td-tx{display:flex;flex-direction:column;flex:1;min-width:0}.td-tx b{font-size:14.5px}.td-tx span{font-size:12.5px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .td-c{display:flex;align-items:center;gap:2px;flex:none}.td-c svg{width:12px;height:12px;color:var(--fg2)}.td-c .avatar.sm{width:26px;height:26px;font-size:11px}
 .mc-ic{display:inline-flex;align-items:center;justify-content:center;background:var(--accent);color:#fff}.mc-ic svg{width:15px!important;height:15px!important;color:#fff!important}.mc-ic.res{background:var(--green-soft)}.mc-ic.res svg{color:var(--green)!important}
@@ -2443,7 +2443,7 @@ function yearPlan(){
   // on y reprend ce qui manque un mois difficile, et on libère ce qui n'est plus utile.
   const sim = {}, st = startPoint(), sh = personShares();
   Object.keys(months[0].by).forEach(u => {
-    const r = months.map(m => m.by[u] || 0); let B = st.sav * (u === 'all' ? 1 : (sh[u] ?? 1)) - st.debt * (u === 'all' ? 1 : (sh[u] ?? 1));
+    const r = months.map(m => m.by[u] || 0); let B = st.sav * (u === 'all' ? 1 : (sh[u] ?? 1)) - st.debt * (u === 'all' ? 1 : st.who ? (st.who === u ? 1 : 0) : (sh[u] ?? 1));
     sim[u] = r.map((rk, kk) => {
       let cum = 0, keep = 0, until = null;
       for(let j = kk + 1; j < r.length; j++){ cum += r[j]; if(-cum > keep + 0.5){ keep = -cum; until = j; } }
@@ -2604,7 +2604,7 @@ const MODES = {
   equilibre: { key:'equilibre', label:'Équilibré', tone:'info' },
   respire: { key:'respire', label:'Ça respire', tone:'good' }
 };
-const startPoint = () => { const s = state.meta.start || {}; return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0) }; };
+const startPoint = () => { const s = state.meta.start || {}; return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0), who: people().includes(s.who) ? s.who : null }; };
 const keepsInSerre = l => l.keep === true || (l.cat === 'epargne' && lineHas(l, ['pension']));
 const canKeep = l => l.kind === 'expense' && (l.cat === 'epargne' || (isProvision(l) && isFlex(l)));
 let modeCache = { k:'', v:null };
@@ -2659,7 +2659,7 @@ function serreSeq(off){
   persons.forEach(u => {
     const r = R.map(x => x[u]); seq[u] = [];
     // dette : payée d'abord, le reste le mois suivant
-    const debt = st.debt * share(u), debtNow = Math.min(debt, Math.max(0, r[0])); r[0] -= debtNow; if(r.length > 1) r[1] -= debt - debtNow;
+    const debt = st.debt * (st.who && multi ? (st.who === u ? 1 : 0) : share(u)), debtNow = Math.min(debt, Math.max(0, r[0])); r[0] -= debtNow; if(r.length > 1) r[1] -= debt - debtNow;
     // épargne déclarée : seulement ce qu'il faut pour les mois durs des 3 prochains mois
     let cum = 0, need = 0; for(let j = 1; j <= H_SERRE && j < r.length; j++){ cum += r[j]; need = Math.max(need, -cum); }
     let B = Math.min(st.sav * share(u), need);
@@ -2780,15 +2780,15 @@ function moisDetail(MP, scope, k){
   return rows;
 }
 function jetLine(MP){
-  const MI = MP.MI, mo = MONTHS_CAP(MP.P.month), free = sum(MP.free, f => f.free);
-  const nb = MP.bills.filter(b => !b.paid && !b.fromRes).length, nt = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key).length;
-  const keep = sum(MP.transfers.filter(t => t.to.key === RES.key && t.det.some(x => /^Pour /.test(x.t))), t => t.a);
+  const MI = MP.MI, mo = MONTHS_CAP(MP.P.month), T = moisTotals(MP, 'tout');
+  const nb = MP.bills.filter(b => !b.paid).length, nt = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key).length;
   const hard = MP.out ? Object.values(MP.out).map(o => o.hardMonth).find(m => m != null) : null;
-  const w = MP.warn[0];
-  const acts = [nb ? `paie ${nb} facture${nb > 1 ? 's' : ''}` : '', nt ? `fais ${nt} virement${nt > 1 ? 's' : ''}` : '', MI.key === 'serre' && keep > 0.5 ? `garde ${eur(keep, 0)} pour ${hard != null ? MONTHS_L[hard] : 'les prochains mois'}` : MI.key !== 'serre' ? 'mets tes provisions de côté' : ''].filter(Boolean);
+  const w = MP.warn[0], side = Math.round(T.side), rest = Math.round(T.rest);
+  const acts = [nb ? `paie ${nb} facture${nb > 1 ? 's' : ''}` : '', nt ? `fais ${nt} virement${nt > 1 ? 's' : ''}` : '',
+    side > 0 ? `mets ${eur(side, 0)} de côté${MI.key === 'serre' && hard != null ? ` (surtout pour ${MONTHS_L[hard]})` : ''}` : ''].filter(Boolean);
   const head = MI.key === 'serre' ? (w ? `${mo} est difficile.` : `${mo} est serré, mais ça tient.`) : MI.key === 'respire' ? `${mo} respire : belle marge.` : `${mo} est sous contrôle.`;
   const actTxt = acts.length ? ` ${acts.join(', ').replace(/, ([^,]*)$/, ' et $1').replace(/^./, c => c.toUpperCase())}.` : '';
-  const tail = w ? ` Attention : il manquera ${eur(w.a, 0)} en ${MONTHS_L[w.month]}.` : ` Il vous reste <b>${eur(free, 0)}</b> à dépenser.`;
+  const tail = w ? ` Attention : il manquera ${eur(w.a, 0)} en ${MONTHS_L[w.month]}.` : ` Il vous reste <b>${eur(Math.max(0, rest), 0)}</b> à dépenser.`;
   return head + actTxt + tail;
 }
 function respireCard(MP){
@@ -2821,6 +2821,7 @@ function viewMois(){
   const internal = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key && inScope([t.from.key, t.to.key]));
   const reserve = MP.transfers.filter(t => (t.from.key === RES.key || t.to.key === RES.key) && inScope([t.from.key, t.to.key]));
   const kept = MP.accounts.filter(a => inScope([a.key])).flatMap(a => (a.kept || []).map(x => ({ x, a })));
+  const paused = MI.key === 'serre' && off === 0 && scope === 'tout' ? state.lines.filter(l => isActive(l) && l.kind === 'expense' && l.cat === 'epargne' && !keepsInSerre(l)) : [];
   const trRow = t => { const on = off === 0 && trDone(MP, t); return `<div class="td-i${on ? ' ok' : ''}"><span class="td-c">${accChip(t.from, multi)}${ic('chev', 2.6)}${accChip(t.to, multi)}</span>
       <span class="td-tx"><b>${accLabel(t.from, multi)} → ${accLabel(t.to, multi)}</b><span>${esc(t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · '))}</span></span><b class="num">${eur(t.a, 0)}</b>
       ${off === 0 ? `<button class="td-ck press" data-act="pa-done" data-from="${esc(t.from.key)}" data-to="${esc(t.to.key)}"${MI.key === 'serre' ? ' data-serre="1"' : ''} aria-pressed="${on}" aria-label="Virement fait">${ic('check', 2.8)}</button>` : ''}</div>`; };
@@ -2830,7 +2831,8 @@ function viewMois(){
   const groups = [
     ['Payer', debtRow + bills.map(billRow).join('')],
     ['Virer après le salaire', internal.map(trRow).join('')],
-    ['Mettre de côté', reserve.map(trRow).join('') + kept.map(({ x, a }) => `<div class="td-i"><span class="td-c">${accChip(a.c, multi)}</span><span class="td-tx"><b>${esc(x.l.label)}</b><span>gardée même en Serré</span></span><b class="num">${eur(x.a, 0)}</b></div>`).join('')]
+    ['Mettre de côté', reserve.map(trRow).join('') + kept.map(({ x, a }) => `<div class="td-i"><span class="td-c">${accChip(a.c, multi)}</span><span class="td-tx"><b>${esc(x.l.label)}</b><span>gardée même en Serré</span></span><b class="num">${eur(x.a, 0)}</b>${x.l.keep === true ? `<button class="btn gray press td-keep" data-act="keep-line" data-id="${esc(x.l.id)}" data-v="0">Arrêter</button>` : ''}</div>`).join('')
+      + paused.map(l => `<div class="td-i paused"><span class="td-c"><span class="avatar sm mc-ic res">${ic('jar', 2)}</span></span><span class="td-tx"><b>${esc(l.label)}</b><span>en pause (mode Serré) · ${eur(yearlyRaw(l) / 12 * shareOf(l), 0)}/mois</span></span><button class="btn tint press td-keep" data-act="keep-line" data-id="${esc(l.id)}" data-v="1">Garder</button></div>`).join('')]
   ].filter(g => g[1]);
   const nAll = bills.length + internal.length + reserve.length, nDone = bills.filter(b => b.paid).length + (off === 0 ? [...internal, ...reserve].filter(t => trDone(MP, t)).length : 0);
   const showStart = off <= 0 && scope === 'tout';
@@ -2846,6 +2848,7 @@ function viewMois(){
     ${showStart ? `<details class="card m-start"${state.startOpen ? ' open' : ''}><summary data-act="start-tog"><span>Point de départ</span><span class="muted small">${st.sav || st.debt ? [st.sav ? `épargne ${eur(st.sav, 0)}` : '', st.debt ? `dette ${eur(st.debt, 0)}` : ''].filter(Boolean).join(' · ') : 'ajouter'} ›</span></summary>
       <div class="m-start-b"><label>Épargne disponible ou rentrée ponctuelle<input class="inp" id="st-sav" inputmode="decimal" placeholder="0 €" value="${st.sav ? Math.round(st.sav) : ''}"></label>
       <label>Découvert ou carte de crédit à payer<input class="inp" id="st-debt" inputmode="decimal" placeholder="0 €" value="${st.debt ? Math.round(st.debt) : ''}"></label>
+      ${multi ? `<label>La dette est sur le compte de<select class="inp" id="st-who"><option value="">Partagée entre nous</option>${people().map(u => `<option value="${esc(u)}"${st.who === u ? ' selected' : ''}>${esc(firstName(u))}</option>`).join('')}</select></label>` : ''}
       <button class="btn primary press" data-act="start-save">Enregistrer</button><span class="muted small">Jet adapte le plan : l'épargne couvre les mois durs, une dette se rembourse en premier.</span></div></details>` : ''}
     <section class="card m-sum">
       <div class="m-bar"><i style="width:${pct(T.pay)}%" class="p"></i><i style="width:${pct(T.side)}%" class="s"></i><i style="width:${pct(T.rest)}%" class="r"></i></div>
@@ -4007,10 +4010,14 @@ document.addEventListener('click', async e => {
     case 'ask': openAsk(d.id); return;
     case 'ask-page': { const q = askAnswers().find(x => x.id === d.id); if(q){ state.jetChat.push({ q: q.q, a: q.a, pre: true }); render(); setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior:'smooth' }), 30); } return; }
     case 'jet-clear': state.jetChat = []; render(); return;
+    case 'keep-line': { const l = state.lines.find(x => x.id === d.id); if(!l) return; const on = d.v === '1';
+      const before = Math.round(moisTotals(monthPlan(0), 'tout').rest);
+      await Store.save({ ...l, keep: on }); const after = Math.round(moisTotals(monthPlan(0), 'tout').rest);
+      toast(on ? `${l.label} gardée : reste ${eur(before, 0)} → ${eur(after, 0)}` : `${l.label} en pause pendant le mode Serré`); return; }
     case 'mscope': state.mScope = d.k; state.mTile = null; render(); return;
     case 'mtile': state.mTile = state.mTile === d.k ? null : d.k; render(); return;
     case 'start-tog': e.preventDefault(); state.startOpen = !state.startOpen; render(); return;
-    case 'start-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)); const sv = { sav: v('#st-sav'), debt: v('#st-debt'), at: Date.now() };
+    case 'start-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)); const sv = { sav: v('#st-sav'), debt: v('#st-debt'), at: Date.now() }; const w = $('#st-who')?.value; if(w) sv.who = w;
       state.startOpen = false; await Store.saveStart(sv); toast(sv.sav || sv.debt ? 'Point de départ enregistré : le plan est adapté' : 'Point de départ effacé'); return; }
     case 'prop-add': { openSheet(null, 'expense'); Object.assign(sheet, { label: d.label, amountStr: String(d.amt), cat: 'epargne', catTouched: true }); $('#sheet').innerHTML = sheetHTML(false); bindSheet(); return; }
     case 'guide-ok': ls.set('bf.guide', true); render(); return;
