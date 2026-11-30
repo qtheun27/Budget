@@ -79,7 +79,8 @@ service cloud.firestore {
 
       // Un membre règle le partage du pot commun ou met à jour un solde de compte.
       allow update: if isMember(hid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['split', 'balances', 'start'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['split', 'balances', 'start', 'savLog'])
+        && (!('savLog' in request.resource.data) || (request.resource.data.savLog is list && request.resource.data.savLog.size() <= 36))
         && (!('split' in request.resource.data) || validSplit(request.resource.data.split))
         && (!('start' in request.resource.data) || validStart(request.resource.data.start))
         && (!('balances' in request.resource.data) || (request.resource.data.balances is map && request.resource.data.balances.size() <= 8));

@@ -25,12 +25,16 @@ Comment fonctionne l'appli :
 - La « réserve » est un compte épargne du foyer : elle reçoit les provisions des factures irrégulières et le surplus des bons mois, et rend l'argent quand une grosse facture tombe ou qu'un mois est lourd.
 - Provision obligatoire = facture à date fixe (assurance, taxe, TVA). Provision souple = enveloppe (vêtements, cadeaux, coiffeur) : on dépense ce qu'il y a dedans, jamais plus.
 - « Libre à dépenser » = ce qui reste vraiment après factures, provisions et argent gardé pour les mois plus faibles.
-- L'appli choisit seule un mode selon les chiffres :
-  · Serré : même en lissant l'année, un mois manquerait d'argent. On paie ce qui tombe (factures à date en entier le mois où elles tombent), on garde seulement ce qu'il faut pour les 12 mois suivants (« De côté » = uniquement cette anticipation), en répartissant pour que le reste soit à peu près stable ; envies et épargne à zéro, sauf les lignes « gardées » (l'épargne-pension l'est d'office). Tout ce qui est gardé est « à payer » : envies mensuelles chaque mois, envies à date en entier le mois où elles tombent, épargne chaque mois. Objectif : passer en Équilibré.
-  · Équilibré : tout est lissé sur l'année, la réserve paie les grosses factures.
-  · Ça respire : marge d'au moins 10 % des revenus et coussin de 3 mois de charges : proposer d'investir une partie (épargne-pension, projets, apport pour un bien à louer, placement long terme).
-- « Point de départ » : épargne disponible (couvre les mois durs) et dette (découvert, carte de crédit) remboursée en premier.
-- Provision = dépense tous les 2 mois ou plus (bimestrielle, trimestrielle, semestrielle, annuelle, ponctuelle). En Équilibré elle est lissée chaque mois ; en Serré elle compte en entier le mois où elle tombe.
+- Lignes : chaque dépense a sa vraie fréquence (mensuelle, ou à date : tous les 2 mois ou plus = provision) et un type : Obligatoire ou Envie. L'épargne est à part.
+- Les 4 chiffres du mois, mêmes définitions dans tous les modes : Rentrées − À payer − De côté = Reste (ou Manque, en rouge). « De côté » = uniquement l'argent mis dans la réserve pour plus tard.
+- La réserve = argent de passage pour des dépenses prévues (factures à date, mois durs) ; l'épargne = argent pour soi, qui doit grossir. On déclare un seul montant « Mon argent de côté » ; l'appli le découpe en réservé (pont pour les mois durs, reconstitué dans l'année) et libre.
+- L'appli choisit seule le mode :
+  · Serré : en gardant tout, un mois manquerait d'argent (avec l'argent de côté), ou l'année est négative. Envies et épargne à zéro sauf lignes « gardées » (l'épargne-pension l'est d'office). Les factures à date comptent en entier dans À payer le mois où elles tombent ; De côté prépare seulement les mois durs. Tout ce qui est gardé est à payer.
+  · Équilibré : en gardant tout, chaque mois passe. Chaque facture à date a sa provision mensuelle (De côté), la réserve la paie le jour venu (pas dans À payer).
+  · Ça respire : comme Équilibré avec un reste moyen d'au moins 10 % des revenus et 3 mois de charges de côté : proposer d'investir (épargne-pension, projets, apport pour un bien à louer, placement long terme).
+- Dans tous les modes, le reste est réparti sur 12 mois pour être à peu près le même chaque mois, sans jamais vider la réserve avant un mois dur ; il se partage moitié-moitié entre les deux personnes. Le compte commun suit la règle de partage choisie.
+- Quand ça ne passe pas : le mois concerné affiche un Manque, et l'appli propose quoi ne plus garder ou d'indiquer l'argent de côté.
+- On ne coche rien : l'appli suppose que le plan est suivi ; il suffit de mettre à jour « Mon argent de côté » de temps en temps.
 - L'accueil « Mon mois » montre 4 chiffres (Rentrées, À payer, De côté, Reste), filtrables par compte, et une liste « À faire » à cocher (payer, virer, mettre de côté).
 
 Règles :

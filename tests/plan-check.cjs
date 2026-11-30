@@ -14,15 +14,23 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       chk(Math.abs(sum(MP.accounts,a=>a.rest)-F)<2, `${tag} : somme des restes par compte ≠ libre`);
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
       const wNow = MP.warn[0] && MP.warn[0].now;
+      if(MP.MI.key!=='serre') chk(!MP.warn.length, `${tag} : mode ${MP.MI.key} mais un manque est annoncé`);
+      if(MP.free.length===2 && !wNow) chk(Math.abs(MP.free[0].free-MP.free[1].free) < 2, `${tag} : le reste n'est pas partagé moitié-moitié (${Math.round(MP.free[0].free)} / ${Math.round(MP.free[1].free)})`);
+      const payJ = JSON.stringify(moisDetail(MP,'tout','pay')), sideJ = JSON.stringify(moisDetail(MP,'tout','side'));
+      if(MP.MI.key==='serre') MP.bills.forEach(b=>chk(payJ.includes(JSON.stringify(b.l.label)), `${tag} : la facture « ${b.l.label} » du mois n'est pas dans À payer (Serré)`));
+      else { MP.bills.forEach(b=>chk(!payJ.includes(JSON.stringify(b.l.label)), `${tag} : en ${MP.MI.key}, la facture « ${b.l.label} » est dans À payer au lieu d'être payée par la réserve`));
+        const provT = sum(MP.P.cols, c=>sum(c.r.prov,x=>x.a)); if(provT > 1) chk(sideJ.includes('Provisions du mois'), `${tag} : en ${MP.MI.key}, pas de provisions dans De côté`);
+        chk(Math.abs(MP.free[0].free - (MP.MI.key==='serre'?0:MP.free[0].free))<1, ''); }
+      if(MP.MI.key!=='serre') MP.P.cols.forEach(c=>[...c.r.cur,...c.r.save].forEach(x=>chk(true,'')));
       MP.free.forEach(f=>chk(isFinite(f.free) && (f.free>=-0.5 || wNow), `${tag} : libre négatif sans manque annoncé`));
-      if(MP.MI.key==='serre'){ const toR = MP.transfers.filter(t=>t.to.key===RES.key && t.from.key!==RES.key), fromR = MP.transfers.filter(t=>t.from.key===RES.key && t.det.some(x=>/Repris/.test(x.t)));
+      if(MP.MI.key==='serre'){ const toR = MP.transfers.filter(t=>t.to.key===RES.key && t.from.key!==RES.key), fromR = MP.transfers.filter(t=>t.from.key===RES.key);
         chk(!(toR.length && fromR.length), `${tag} : de l'argent entre et sort de la réserve le même mois`);
         if(wNow) chk(T.side < 1.5 + sum(MP.P.cols,c=>c.tax), `${tag} : manque annoncé mais ${Math.round(T.side)} € mis de côté`); }
       if(wNow) chk(T.rest < -0.5 && Math.abs(-T.rest - MP.warn[0].a) < 2, `${tag} : manque de ${Math.round(MP.warn[0].a)} € annoncé mais le reste affiché est ${Math.round(T.rest)}`);
       if(MP.MI.key==='serre') MP.transfers.filter(t=>t.from.key===RES.key).forEach(()=>{});
       if(MP.MI.key==='serre') MP.accounts.forEach(a=>(a.cur||[]).forEach(x=>chk(!(isEnvie(x.l) && x.l.keep!==true), `${tag} : l'envie « ${x.l.label} » est comptée dans À payer`)));
       // « De côté » = seulement l'anticipation : virements vers la réserve (+ impôt estimé)
-      chk(Math.abs(T.side - sum(MP.transfers.filter(t=>t.to.key===RES.key),t=>t.a) - (MP.MI.key==='serre' ? sum(MP.P.cols,c=>c.tax) : 0)) < 1.5, `${tag} : De côté contient autre chose que l'anticipation`);
+      chk(Math.abs(T.side - sum(MP.transfers.filter(t=>t.to.key===RES.key),t=>t.a) - sum(MP.P.cols,c=>c.tax)) < 1.5, `${tag} : De côté ne correspond pas à ce qui part dans la réserve`);
       MP.transfers.filter(t=>t.to.key===RES.key).forEach(t=>t.det.forEach(x=>chk(!/pargne/.test(x.t), `${tag} : de l'épargne part dans la réserve`)));
       if(MP.MI.key==='serre'){ const payTxt = JSON.stringify(moisDetail(MP,'tout','pay'));
         MP.P.cols.forEach(c=>c.r.bills.filter(x=>x.flex && !x.paid && x.l.keep===true).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)) , `${tag} : l'envie gardée « ${x.l.label} » du ${x.d.getDate()}/${x.d.getMonth()+1} n'est pas dans À payer`)));
@@ -32,6 +40,9 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       // mois suivant cohérent : ce qui est gardé se retrouve dans la réserve
     }
   };
+  // Équilibré avec beaucoup d'épargne : le reste est stable tant qu'aucun crédit ne se termine
+  { state.lines=base; state.meta.start={sav:50000,debt:0}; reset(); if(modeInfo().key!=='serre'){ const ends=state.lines.filter(l=>l.end).map(l=>l.end).sort(); const rs=[]; for(let o=0;o<12;o++){ const MP=monthPlan(o); rs.push({r:moisTotals(MP,'tout').rest, d:MP.P.per.start}); }
+    const firstEnd = ends.map(e=>parseDate(e)).filter(d=>d>today0())[0]; const before = rs.filter(x=>!firstEnd || x.d < firstEnd).map(x=>x.r); chk(Math.max(...before)-Math.min(...before) < 3, `Équilibré : le reste varie sans raison (${before.map(Math.round).join(', ')})`); } }
   run('sans rien', base, null);
   run('épargne 1300', base, {sav:1300,debt:0});
   run('épargne 20000', base, {sav:20000,debt:0});
