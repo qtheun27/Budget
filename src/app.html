@@ -352,6 +352,13 @@ button.row:hover{background:var(--fill2)}
 .pb-r:last-child{border-bottom:0}.pb-r>b{text-align:right;font-weight:650}.pb-r>b.in{color:var(--green)}
 .pb-hd{font-size:11.5px;color:var(--fg2);font-weight:600;border-bottom:0;padding-bottom:0}.pb-hd span{text-align:right}.pb-hd span:first-child{text-align:left}
 .pb-n{display:flex;align-items:center;gap:6px;font-weight:600;min-width:0;white-space:nowrap}.pb-n .avatar.sm{width:24px;height:24px;font-size:11px;flex:none}
+.jc{display:flex;flex-direction:column;gap:8px;width:100%;max-height:52vh;overflow-y:auto;text-align:left;padding:2px}
+.jc-a p{margin:0 0 6px}.jc-a p:last-child{margin:0}.jc-a ul{margin:4px 0;padding-left:18px}.jc-a.err{background:var(--orange-soft)}
+.jc-dots{display:inline-flex;gap:4px;padding:4px 0}.jc-dots i{width:7px;height:7px;border-radius:50%;background:var(--fg2);animation:jcd 1s infinite}.jc-dots i:nth-child(2){animation-delay:.15s}.jc-dots i:nth-child(3){animation-delay:.3s}
+@keyframes jcd{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.jc-form{display:flex;gap:8px;width:100%;margin-top:6px}.jc-form .inp{flex:1;min-width:0}
+.jc-send{flex:none;width:44px;height:44px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center}.jc-send svg{width:20px;height:20px}
+.jc-note{margin:2px 0 0;text-align:center}.ask-or{margin-top:8px}
 .ask-btn{flex:none;width:26px;height:26px;border-radius:50%;background:var(--fill,rgba(120,120,128,.12));color:var(--fg2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;justify-content:center;margin-left:auto}
 .ask-a{text-align:left;margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px;font-size:15px;max-width:38ch}
 .ask-q{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px}
@@ -2531,11 +2538,66 @@ function openAsk(id){
     <h2 class="jet-title">${cur ? esc(cur.q) : 'Une question ?'}</h2>
     ${cur ? `<ul class="ask-a">${cur.a.map(t => `<li>${t}</li>`).join('')}</ul>` : '<p class="jet-text">Choisis une question, je te réponds avec tes chiffres.</p>'}
     <div class="ask-q">${Q.filter(q => q.id !== id).map(q => `<button class="chip press" data-act="ask" data-id="${q.id}">${esc(q.q)}</button>`).join('')}</div>
-    <a class="link small" href="#aide" data-act="close">Une autre question ? Écris-nous</a>`);
+    ${canAskAI() ? `<div class="ask-or muted small">ou pose ta propre question</div>${jetInput()}` : `<a class="link small" href="#aide" data-act="close">Une autre question ? Écris-nous</a>`}`);
 }
 function jetPanelRaw(inner){
   sheet = null; catSheet = null; tplSheet = null; splitSheet = null; goalSheet = null; paySheet = null;
   showPanel(`<div class="sheet-h"><div class="grab"></div></div><div class="sheet-b jet-panel">${inner}</div>`);
+}
+/* ---------- Jet avec l'IA : résumé du budget envoyé avec la question ---------- */
+const JET_URL = 'https://europe-west1-budget-foyer-qt.cloudfunctions.net/askJet';
+const canAskAI = () => !!(F && F.auth && F.auth.currentUser && state.hid);
+function jetContext(){
+  const L = [], e0 = v => eur(v, 0), act = state.lines.filter(l => isActive(l) && !l.example);
+  const P = planColumns(0), A = planActions(P, 0), S = strategy(), Y = yearPlan(), per = P.per;
+  const who = l => { const u = whoOf(l); return u ? firstName(u) : (people().length >= 2 ? 'commun' : ''); };
+  L.push(`Date : ${today0().toLocaleDateString('fr-BE')}. Mois budgétaire : ${periodText(per)} (salaire du ${per.D}).`);
+  if(people().length >= 2) L.push(`Foyer : ${people().map(firstName).join(' et ')}. Je suis ${firstName(state.user.uid)}. Partage du commun : ${(SPLIT_MODES[(state.meta.split || {}).mode] || 'à parts égales').toLowerCase()}.`);
+  L.push(`Diagnostic : ${LEVEL[S.level].t} (${LEVEL[S.level].ph}${S.level === 'tendu' || S.level === 'crise' ? ` jusqu'en ${lastMonth(S.until)}` : ''}). Sur 12 mois : ${S.year < 0 ? '−' : '+'}${e0(Math.abs(S.year))}. Mois ordinaire : ${S.ord < 0 ? '−' : '+'}${e0(Math.abs(S.ord))}. Épargne existante à prévoir : ${e0(S.short)}.`);
+  if(S.ends.length) L.push(`Crédits qui se terminent : ${S.ends.map(l => `${l.label} (${e0(yearlyRaw(l) / 12)}/mois, fin ${l.end})`).join(' ; ')}.`);
+  if(S.applied.length) L.push(`Leviers appliqués : ${S.applied.map(x => `${x.title} jusqu'en ${lastMonth(x.until)}`).join(' ; ')}.`);
+  if(S.offers.length) L.push(`Leviers proposés : ${S.offers.map(x => `${x.title} (+${e0(x.gain)})`).join(' ; ')}.`);
+  L.push('Plan du mois, par compte (rentrées / factures / à mettre de côté) :');
+  P.cols.forEach(c => L.push(`- ${c.key === 'common' ? 'Commun' : `${c.uid ? firstName(c.uid) + ' ' : ''}${c.pro ? 'pro' : 'privé'}`} : +${e0(c.inc + Math.max(0, c.pot))} / ${e0(c.toPay + c.late)} / ${e0(c.toSet)}${c.late > 0.5 ? ` (dont ${e0(c.late)} de provisions pas prêtes)` : ''}`));
+  const nm = c => c.key === RES.key ? 'réserve' : c.key === 'common' ? 'commun' : `${c.uid ? firstName(c.uid) + ' ' : ''}${c.pro ? 'pro' : 'privé'}`;
+  L.push('Virements du mois :'); A.rows.forEach(t => L.push(`- ${nm(t.from)} → ${nm(t.to)} : ${e0(t.a)} (${t.det.map(x => `${x.t} ${x.a < 0 ? '−' : ''}${e0(Math.abs(x.a))}`).join(', ')})`));
+  L.push(`Libre à dépenser ce mois : ${A.info.map(i => `${i.uid ? firstName(i.uid) : 'foyer'} ${e0(i.free)}${i.short ? ` (prévoir ${e0(-i.short.B)} d'épargne d'ici ${MONTHS_L[i.short.mo.month]})` : ''}`).join(', ')}.`);
+  L.push(`Reste du foyer, 12 prochains mois : ${Y.months.slice(0, 12).map(m => `${MONTHS[m.month]} ${m.tot < 0 ? '−' : '+'}${e0(Math.abs(m.tot))}`).join(', ')}.`);
+  L.push('Revenus :'); act.filter(l => l.kind === 'income').forEach(l => L.push(`- ${l.label} : ${e0(+l.amount)} ${FREQ[l.freq]?.label?.toLowerCase() || l.freq}${who(l) ? `, ${who(l)}` : ''}${proPart(l) ? `, pro ${Math.round(proPart(l) * 100)} %` : ''}`));
+  L.push('Dépenses (montant, fréquence, catégorie, attribution, échéance) :');
+  act.filter(l => l.kind === 'expense').sort((a, b) => yearlyRaw(b) - yearlyRaw(a)).slice(0, 60).forEach(l => {
+    const prov = isProvision(l), st = prov ? provisionState(l) : null;
+    L.push(`- ${l.label} : ${e0(+l.amount)} ${FREQ[l.freq]?.label?.toLowerCase() || l.freq} (${e0(yearlyRaw(l) / 12)}/mois), ${CATS[l.cat]?.label || l.cat}${who(l) ? `, ${who(l)}` : ''}${proPart(l) ? `, pro ${Math.round(proPart(l) * 100)} %` : ''}${l.due ? `, prochaine ${l.due}` : ''}${l.end ? `, fin ${l.end}` : ''}${prov ? `, provision ${isFlex(l) ? 'souple' : 'obligatoire'} : ${e0(st.saved)} de côté` : ''}${l.pause && l.pause.until > iso(today0()) ? `, levier ${l.pause.pct} % jusqu'au ${l.pause.until}` : ''}`);
+  });
+  return L.join('\n');
+}
+const jetFmt = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split(/\n+/).map(x => /^\s*[-•]\s+/.test(x) ? `<li>${x.replace(/^\s*[-•]\s+/, '')}</li>` : `<p>${x}</p>`).join('').replace(/(<li>.*?<\/li>)+/g, m => `<ul>${m}</ul>`);
+state.jetChat = state.jetChat || [];
+function jetChatHTML(){
+  return `<div class="jc">${state.jetChat.map(m => `<div class="bubble-row me"><div class="bubble">${esc(m.q)}</div></div>
+    <div class="bubble-row"><div class="bubble jc-a${m.err ? ' err' : ''}">${m.a == null ? '<span class="jc-dots"><i></i><i></i><i></i></span>' : m.err ? esc(m.a) : jetFmt(m.a)}</div></div>`).join('')}</div>`;
+}
+const jetInput = () => canAskAI() ? `<form class="jc-form" id="jet-form" novalidate><input class="inp" id="jet-q" maxlength="500" placeholder="Pose ta question à Jet…" autocomplete="off" aria-label="Ta question pour Jet"><button class="jc-send press" type="submit" aria-label="Envoyer">${ic('up', 2.6)}</button></form>` : '';
+function openJetChat(){
+  jetPanelRaw(`${jet('reflechit', 72, 'in')}<h2 class="jet-title">Demande à Jet</h2>
+    ${state.jetChat.length ? jetChatHTML() : '<p class="jet-text">Pose ta question avec tes mots. Je connais ton budget.</p>'}
+    ${jetInput()}<p class="muted small jc-note">Jet utilise une IA : il peut se tromper, vérifie les décisions importantes.</p>`);
+  const c = document.querySelector('.jc'); if(c) c.scrollTop = c.scrollHeight;
+  setTimeout(() => $('#jet-q')?.focus(), 250);
+}
+async function sendJet(q){
+  q = (q || '').trim(); if(!q || state.jetBusy) return;
+  const m = { q, a: null }; state.jetChat.push(m); state.jetBusy = true; openJetChat();
+  try {
+    const token = await F.auth.currentUser.getIdToken();
+    const history = state.jetChat.filter(x => x !== m && x.a && !x.err).slice(-6).map(x => ({ q: x.q, a: x.a }));
+    const r = await fetch(JET_URL, { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${token}` }, body: JSON.stringify({ data:{ question: q, context: jetContext(), history } }) });
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok || j.error){ m.err = true; m.a = j.error?.message || 'Jet ne répond pas pour le moment. Réessaie plus tard.'; }
+    else m.a = j.result?.text || '…';
+  } catch(err){ console.warn(err); m.err = true; m.a = navigator.onLine ? 'Jet ne répond pas pour le moment. Réessaie plus tard.' : 'Pas de connexion internet.'; }
+  state.jetBusy = false;
+  if(!$('#sheet').hidden && document.querySelector('.jc')) openJetChat();
 }
 const askBtn = id => `<button class="ask-btn press" data-act="ask" data-id="${id}" aria-label="Explication de Jet">?</button>`;
 function guideCard(){
@@ -3751,6 +3813,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('change', e => { const el = e.target; if(el.id && /^(a|o|h)-/.test(el.id)) state.form[el.id] = el.type==='checkbox' ? el.checked : el.value; });
 document.addEventListener('submit', async e => {
+  if(e.target.id === 'jet-form'){ e.preventDefault(); const q = $('#jet-q')?.value; if(q && q.trim()) sendJet(q); return; }
   const form = e.target; if(!['auth-form','create-form','join-form','name-form','profile-form'].includes(form.id)) return;
   e.preventDefault(); if(state.busy) return;
   const f = state.form; state.formErr = ''; state.formInfo = '';
