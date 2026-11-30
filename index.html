@@ -1209,7 +1209,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796072155' || 0;
+const BUILD = +'1796074278' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2758,7 +2758,7 @@ function monthPlan(off = 0){
   const owner = c => multi ? c.uid : 'all';
   const share = u => multi ? pct[u] : 1;
   const SQ = serreSeq(off), cols0 = SQ.cols[off], out = {}, warn = [];
-  persons.forEach(u => { out[u] = SQ.seq[u][off]; });
+  persons.forEach(u => { out[u] = { ...SQ.seq[u][off] }; });
   { const s0 = SQ.seq[persons[0]]; for(let j = off; j < s0.length; j++){ if(s0[j].short > 0.5){ warn.push({ uid: null, a: s0[j].short, month: budgetPeriod(j).month, off: j, now: j === off }); break; } } }
   // virements : pot commun, couverture du pro, réserve
   const tr = []; const byKey = Object.fromEntries(P.cols.map(c => [c.key, c]));
@@ -2767,7 +2767,12 @@ function monthPlan(off = 0){
   if(common && multi && cc.net < -0.5) persons.forEach(u => { const pv = P.cols.find(c => c.uid === u && !c.pro); if(pv) add(pv, common, -cc.net * pct[u], u, [{ t:'Ta part des dépenses communes', a: -cc.net * pct[u] }]); });
   cols0.filter(x => x.c.pro && x.net < -0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro) || P.cols.find(c => !c.pro && c.key !== 'common'); if(pv) add(pv, x.c, -x.net, x.c.uid, [{ t:'Pour couvrir le compte pro', a:-x.net }]); });
   cols0.filter(x => x.c.pro && x.net > 0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro); if(pv) add(x.c, pv, x.net, x.c.uid, [{ t:'Ce que le pro te verse', a:x.net }]); });
-  persons.forEach(u => { const o = out[u], pv = P.cols.find(c => (multi ? c.uid === u : true) && !c.pro && c.key !== 'common') || P.cols[0];
+  // Pas d'aller-retour par la réserve le même mois : si l'un met de côté pendant que l'autre doit reprendre, il l'aide directement.
+  const pvOf = u => P.cols.find(c => (multi ? c.uid === u : true) && !c.pro && c.key !== 'common') || P.cols[0];
+  { const pos = persons.filter(u => out[u].flow > 0.5), neg = persons.filter(u => out[u].flow < -0.5);
+    pos.forEach(a => neg.forEach(b => { const m = Math.min(out[a].flow, -out[b].flow); if(m < 0.5) return;
+      add(pvOf(a), pvOf(b), m, a, [{ t: `Pour aider ${multi ? firstName(b) : ''} ce mois-ci`.replace('  ', ' '), a: m }]); out[a].flow -= m; out[b].flow += m; })); }
+  persons.forEach(u => { const o = out[u], pv = pvOf(u);
     const prevB = off > 0 ? SQ.seq[u][off - 1].B : 0;
     const why = prevB < -0.5 ? 'Pour combler le manque des mois précédents' : o.hardMonth != null ? `Pour ${MONTHS_L[o.hardMonth]}` : 'Pour les prochains mois';
     if(o.flow > 0.5) add(pv, RES, o.flow, u, [{ t: why, a:o.flow }]);
@@ -2950,6 +2955,7 @@ function viewMois(){
   if(!state.lines.length) return `${header(new Date().toLocaleDateString('fr-BE', { weekday:'long', day:'numeric', month:'long' }), esc(state.meta.name || 'Bud Jet'), false)}${emptyState()}`;
   const off = Math.max(-1, Math.min(11, state.planOff || 0)), MP = monthPlan(Math.max(0, off)), MI = MP.MI, multi = people().length >= 2;
   const scope = MP.accounts.some(a => a.key === state.mScope) ? state.mScope : 'tout', T = moisTotals(MP, scope);
+  if(Math.abs(T.rest) < 2) T.rest = 0;   // pas de « 1 € » d'arrondi
   const tile = state.mTile, st = MI.st;
   const why = MI.key === 'serre'
     ? (MP.warn.length ? `Même en préparant, il manquera ${eur(MP.warn[0].a, 0)} en ${MONTHS_L[MP.warn[0].month]}.` : `Sans préparation, un mois manquerait d'argent : on paie ce qui tombe et on prépare les 12 prochains mois. Envies et épargne à zéro, sauf celles que vous gardez.`)

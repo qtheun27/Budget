@@ -15,6 +15,9 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
       const wNow = MP.warn[0] && MP.warn[0].now;
       MP.free.forEach(f=>chk(isFinite(f.free) && (f.free>=-0.5 || wNow), `${tag} : libre négatif sans manque annoncé`));
+      if(MP.MI.key==='serre'){ const toR = MP.transfers.filter(t=>t.to.key===RES.key && t.from.key!==RES.key), fromR = MP.transfers.filter(t=>t.from.key===RES.key && t.det.some(x=>/Repris/.test(x.t)));
+        chk(!(toR.length && fromR.length), `${tag} : de l'argent entre et sort de la réserve le même mois`);
+        if(wNow) chk(T.side < 1.5 + sum(MP.P.cols,c=>c.tax), `${tag} : manque annoncé mais ${Math.round(T.side)} € mis de côté`); }
       if(wNow) chk(T.rest < -0.5 && Math.abs(-T.rest - MP.warn[0].a) < 2, `${tag} : manque de ${Math.round(MP.warn[0].a)} € annoncé mais le reste affiché est ${Math.round(T.rest)}`);
       if(MP.MI.key==='serre') MP.transfers.filter(t=>t.from.key===RES.key).forEach(()=>{});
       if(MP.MI.key==='serre') MP.accounts.forEach(a=>(a.cur||[]).forEach(x=>chk(!(isEnvie(x.l) && x.l.keep!==true), `${tag} : l'envie « ${x.l.label} » est comptée dans À payer`)));
