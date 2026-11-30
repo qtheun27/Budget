@@ -975,7 +975,7 @@ const proPart = l => Math.min(100, Math.max(0, Math.round(+l.pro || 0))) / 100;
 /** Ligne mixte (en partie pro) : payée par défaut en entier par le compte pro ; le % pro ne sert qu'au fiscal. */
 /** Provision souple (enveloppe : on dépense ce qu'il y a, jamais de manque) ou obligatoire (facture à date fixe). */
 const SOFT_KW = ['vetement', 'chaussure', 'coiffeur', 'cadeau', 'anniversaire', 'noel', 'nicolas', 'paques', 'vacance', 'loisir', 'sortie', 'resto', 'deco', 'life style', 'habill', 'jouet', 'shopping'];
-const HARD_KW = ['scolaire', 'ecole', 'cotisation', 'taxe', 'assurance', 'impot', 'tva', 'precompte', 'credit', 'loyer', 'mutuel', 'abonnement', 'entretien chaudiere', 'controle technique'];
+const HARD_KW = ['basic fit', 'fitness', 'gym', 'entretien', 'travaux', 'scolaire', 'ecole', 'cotisation', 'taxe', 'assurance', 'impot', 'tva', 'precompte', 'credit', 'loyer', 'mutuel', 'abonnement', 'entretien chaudiere', 'controle technique'];
 const isFlex = l => { if(l.flex === true || l.flex === false) return l.flex;
   const t = norm(`${l.label} ${(CATS[l.cat] || {}).label || ''}`);
   if(HARD_KW.some(k => t.includes(k))) return false;
@@ -2632,7 +2632,9 @@ const MODES = {
 };
 const startPoint = () => { const s = state.meta.start || {}; return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0), who: people().includes(s.who) ? s.who : null }; };
 const keepsInSerre = l => l.keep === true || (l.keep !== false && l.cat === 'epargne' && lineHas(l, ['pension']));
-const canKeep = l => l.kind === 'expense' && (l.cat === 'epargne' || (isProvision(l) && isFlex(l)));
+/** Envie : dépense souple (loisirs, vacances, cadeaux…), mensuelle ou à échéance. À zéro en mode Serré, sauf si on la garde. */
+const isEnvie = l => l.kind === 'expense' && l.cat !== 'epargne' && isFlex(l);
+const canKeep = l => l.kind === 'expense' && (l.cat === 'epargne' || isEnvie(l));
 let modeCache = { k:'', v:null };
 /** Résultat d'un mois en mode Serré, par compte : on paie ce qui tombe, sans lissage. */
 function serreCols(P, off){
@@ -2640,9 +2642,11 @@ function serreCols(P, off){
     const oblig = c.r.bills.filter(x => !x.flex && !x.paid);
     const fromRes = off === 0 ? sum(oblig, x => Math.min(x.a, Math.max(0, +x.l.saved || 0) * (x.f || 1))) : 0;
     const keptSave = c.r.save.filter(x => keepsInSerre(x.l)), keptSoft = c.r.prov.filter(x => isFlex(x.l) && x.l.keep === true);
+    // envies mensuelles (loisirs, vacances, anniversaires…) : à zéro, sauf celles qu'on garde
+    const cur = c.r.cur.filter(x => !(isEnvie(x.l) && x.l.keep !== true));
     const side0 = sum(keptSave, x => x.a) + sum(keptSoft, x => x.a) + c.tax;
-    const pay = c.cur + sum(oblig, x => x.a);
-    return { c, inc: c.inc, pay, oblig, fromRes, kept:[...keptSave, ...keptSoft], side0, net: c.inc + fromRes - pay - side0 };
+    const pay = sum(cur, x => x.a) + sum(oblig, x => x.a);
+    return { c, inc: c.inc, pay, oblig, cur, fromRes, kept:[...keptSave, ...keptSoft], side0, net: c.inc + fromRes - pay - side0 };
   });
 }
 function personShares(){ const pc = potCommun(); const P = people(); const o = {}; P.forEach(u => { const r = pc && pc.rows.find(x => x.uid === u); o[u] = r ? r.pct : 1 / Math.max(1, P.length); }); return o; }
@@ -2742,7 +2746,7 @@ function monthPlan(off = 0){
   const accounts = cols0.map(x => { const c = x.c, tin = sum(tr.filter(t => t.to.key === c.key), t => t.a), tout = tr.filter(t => t.from.key === c.key);
     const debtHere = !c.pro && c.key !== 'common' ? (out[owner(c)]?.debtNow || 0) : 0;
     const inc = c.inc + tin, pay = x.pay + debtHere + sum(tout.filter(t => t.to.key !== RES.key), t => t.a), side = x.side0 + sum(tout.filter(t => t.to.key === RES.key), t => t.a);
-    return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side, kept:x.kept, debt:debtHere }; });
+    return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side, kept:x.kept, cur:x.cur, debt:debtHere }; });
   const free = persons.map(u => ({ uid: u === 'all' ? null : u, free: out[u].free }));
   return { MI, P, off, accounts, transfers: tr, bills, free, warn, out, debtTot: sum(Object.values(out), o => o.debtNow) };
 }
@@ -2750,9 +2754,9 @@ function monthPlan(off = 0){
 function budgetGroups(lines, anim, P_){
   const serre = modeInfo().key === 'serre';
   const G = [
-    ['Charges du mois', 'Ce qui sort chaque mois', l => l.cat !== 'epargne' && !isProvision(l)],
+    ['Charges du mois', 'Ce qui sort chaque mois', l => l.cat !== 'epargne' && !isProvision(l) && !isFlex(l)],
     ['Factures à date', 'Obligatoires : elles tombent quoi qu\'il arrive', l => l.cat !== 'epargne' && isProvision(l) && !isFlex(l)],
-    ['Envies et enveloppes', serre ? 'Souples : à zéro en mode Serré, payées avec le reste au besoin' : 'Souples : on dépense ce qu\'il y a dans l\'enveloppe', l => l.cat !== 'epargne' && isProvision(l) && isFlex(l)],
+    ['Envies et enveloppes', serre ? 'À zéro en mode Serré, payées avec le reste au besoin' : 'Loisirs, vacances, cadeaux… : on dépense ce qui est prévu', l => isEnvie(l)],
     ['Épargne', serre ? 'À zéro en mode Serré, sauf celles que vous gardez' : 'Ce que vous mettez de côté pour vous', l => l.cat === 'epargne']
   ];
   const tag = l => { const end = endDate(l);
@@ -2795,7 +2799,7 @@ const keepable = () => state.lines.filter(l => isActive(l) && canKeep(l)).sort((
 function openKeepSheet(){
   const L = keepable(), rest = Math.round(moisTotals(monthPlan(0), 'tout').rest), multi = people().length >= 2;
   const row = l => { const on = keepsInSerre(l), auto = on && l.keep !== true && l.cat === 'epargne';
-    return `<div class="ks-r"><span class="ks-t"><b>${esc(l.label)}</b><span class="muted small">${l.cat === 'epargne' ? 'Épargne' : 'Envie'} · ${eur(yearlyRaw(l) / 12, 0)}/mois${multi ? ` · ${whoOf(l) ? esc(firstName(whoOf(l))) : 'commun'}` : ''}${auto ? ' · gardée d\'office (avantage fiscal)' : ''}</span></span>
+    return `<div class="ks-r"><span class="ks-t"><b>${esc(l.label)}</b><span class="muted small">${l.cat === 'epargne' ? 'Épargne' : 'Envie'} · ${eur(yearlyRaw(l) / 12 * shareOf(l), 0)}/mois${multi ? ` · ${whoOf(l) ? esc(firstName(whoOf(l))) : 'commun'}` : ''}${auto ? ' · gardée d\'office (avantage fiscal)' : ''}</span></span>
       <label class="switch"><input type="checkbox" data-keep="${esc(l.id)}" ${on ? 'checked' : ''} aria-label="Garder ${esc(l.label)}"><span></span></label></div>`; };
   jetPanelRaw(`<h2 class="jet-title">Ce qu'on garde en mode Serré</h2>
     <p class="jet-text">En mode Serré, l'épargne et les envies passent à zéro pour garder de quoi vivre. Coche ce que vous voulez garder quand même.</p>
@@ -2845,7 +2849,7 @@ function moisDetail(MP, scope, k){
   const grp = (t, items, v) => { items = items.filter(x => Math.abs(x.v) >= 0.5); if(items.length || Math.abs(v || 0) >= 0.5) G.push({ t, v: v ?? sum(items, x => x.v), items }); };
   const it = (t, v, s) => ({ t, v, s });
   const incItems = c => c.r.inc.slice().sort((x, y) => y.a - x.a).map(x => it(x.l.label, x.a, x.l.freq === 'monthly' ? '' : FREQ[x.l.freq]?.label.toLowerCase()));
-  const payItems = a => { const c = a.c, out = c.r.cur.slice().sort((x, y) => y.a - x.a).map(x => it(x.l.label, x.a, x.l.variable ? 'montant estimé' : ''));
+  const payItems = a => { const c = a.c, out = (a.cur || c.r.cur).slice().sort((x, y) => y.a - x.a).map(x => it(x.l.label, x.a, [x.l.keep === true && isEnvie(x.l) ? 'envie gardée' : '', x.l.variable ? 'montant estimé' : ''].filter(Boolean).join(' · ')));
     if(serre) c.r.bills.filter(x => !x.flex && !x.paid).forEach(x => out.push(it(x.l.label, x.a, `facture du ${dd(x.d)}`)));
     else { c.r.late.forEach(x => out.push(it(x.l.label, x.a, `provision pas prête · ${dd(x.d)}`))); c.r.bills.filter(x => !x.paid && x.fromRes > 0.5).forEach(x => out.push(it(x.l.label, x.fromRes, `${dd(x.d)} · payée avec la réserve`))); }
     if(a.debt > 0.5) out.push(it('Découvert ou carte de crédit', a.debt, 'à rembourser d\'abord'));
@@ -2895,7 +2899,7 @@ function respireCard(MP){
 }
 function viewMois(){
   if(!state.lines.length) return `${header(new Date().toLocaleDateString('fr-BE', { weekday:'long', day:'numeric', month:'long' }), esc(state.meta.name || 'Bud Jet'), false)}${emptyState()}`;
-  const off = Math.max(-1, Math.min(3, state.planOff || 0)), MP = monthPlan(Math.max(0, off)), MI = MP.MI, multi = people().length >= 2;
+  const off = Math.max(-1, Math.min(11, state.planOff || 0)), MP = monthPlan(Math.max(0, off)), MI = MP.MI, multi = people().length >= 2;
   const scope = MP.accounts.some(a => a.key === state.mScope) ? state.mScope : 'tout', T = moisTotals(MP, scope);
   const tile = state.mTile, st = MI.st;
   const why = MI.key === 'serre'
@@ -2936,7 +2940,7 @@ function viewMois(){
   <div class="m-col">
     <div class="m-top"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
       <button class="m-pill ${MI.key} press" data-act="mode-info" aria-label="Mode ${MI.mode.label} : voir l'explication"><i></i>${MI.mode.label}<span>${goalShort}</span>${ic('chev', 2.4)}</button>
-      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
+      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 11 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
     ${MP.warn.length ? `<button class="m-alert press" data-act="ask" data-id="free">${jet('alerte', 36)}<span>Il manquera <b>${eur(MP.warn[0].a, 0)}</b> en ${MONTHS_L[MP.warn[0].month]}. Touchez pour une solution.</span></button>` : ''}
     ${multi || MP.accounts.length > 1 ? `<div class="m-chips">${chips.map(([k, l]) => `<button class="m-chip press" data-act="mscope" data-k="${esc(k)}" aria-pressed="${scope === k}">${esc(l)}</button>`).join('')}</div>` : ''}
     <section class="card m-sum">
@@ -3088,11 +3092,11 @@ function planActionsHTML(P, off){
 }
 function planCard(){
   if(!state.lines.length) return '';
-  const off = Math.max(-1, Math.min(3, state.planOff || 0)), P = planColumns(off), { month } = P;
+  const off = Math.max(-1, Math.min(11, state.planOff || 0)), P = planColumns(off), { month } = P;
   return `<section class="card hp">
     <div class="hp-top"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
       <a href="#plan" class="hp-title"><h2>${MONTHS_CAP(month)}</h2><span class="muted small">Ton plan du mois</span></a>${askBtn(off === 0 ? 'transfer' : 'read')}
-      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
+      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 11 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
     ${planActionsHTML(P, off).html}
     <a class="link hp-more" href="#plan">Voir le détail ›</a>
   </section>`;
@@ -3104,14 +3108,14 @@ function yearBars(){
       <em>${m.tot >= 0 ? `<i style="height:${Math.max(3, m.tot / mx * 100)}%"></i>` : ''}</em><em class="dn">${m.tot < 0 ? `<i style="height:${Math.max(3, -m.tot / mx * 100)}%"></i>` : ''}</em><span>${MONTHS[m.month].replace('.', '').slice(0, 4)}</span></div>`).join('')}</div></section>`;
 }
 function viewPlan(){
-  const off = Math.max(-1, Math.min(3, state.planOff || 0)), MP = monthPlan(Math.max(0, off)), per = MP.P.per, multi = people().length >= 2;
+  const off = Math.max(-1, Math.min(11, state.planOff || 0)), MP = monthPlan(Math.max(0, off)), per = MP.P.per, multi = people().length >= 2;
   const D = per.D, auto = !(+ls.get('bf.payday', 0));
   const blk = (a, k, label) => { const rows = moisDetail(MP, a.key, k), v = { inc:a.inc, pay:a.pay, side:a.side, rest:a.rest }[k];
     return `<details class="pl-row"${k === 'rest' ? '' : ''}><summary><span class="pl-sign ${k === 'inc' ? 'in' : 'out'}">${k === 'inc' ? '+' : k === 'rest' ? '=' : '−'}</span><span class="grow">${label}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b>${rows.length ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${rows.length ? `<div class="pl-items">${rows.map(g => `${rows.length > 1 ? `<div class="pl-sub">${esc(g.t)}</div>` : ''}${g.items.map(x => `<div class="pl-i"><span>${esc(x.t)}${x.s ? ` · <small class="muted">${esc(x.s)}</small>` : ''}</span><b class="num">${x.v < -0.5 ? '−' : ''}${eur(Math.abs(x.v))}</b></div>`).join('')}`).join('')}</div>` : ''}</details>`; };
   return `${header(per.calendar ? `${MP.P.year}` : periodText(per), `${MONTHS_CAP(MP.P.month)} : détail`, false)}<div class="stack plan">
     <div class="plan-nav"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
       <span>Mode ${MP.MI.mode.label}${off !== 0 ? ` · <button class="link" data-act="plan-off" data-d="${-off}">revenir à aujourd'hui</button>` : ''}</span>
-      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
+      <button class="mini press" data-act="plan-off" data-d="1" ${off >= 11 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
     ${MP.accounts.map(a => `<section class="card plan-col">
       <div class="plan-h">${accChip(a.c, multi)}<div class="grow"><h2>${esc(a.name)}</h2><span class="muted small">${a.key === 'common' ? 'Dépenses partagées du foyer' : a.c.pro ? 'Activité indépendante' : 'Compte privé'}</span></div></div>
       ${blk(a, 'inc', 'Rentrées')}${blk(a, 'pay', 'À payer')}${blk(a, 'side', 'De côté')}${blk(a, 'rest', a.c.pro ? 'Résultat' : 'Reste')}
@@ -3829,12 +3833,12 @@ const delHTML = () => sheet.confirm
 function sheetFlex(){
   const box = $('#f-flex'); if(!box || !sheet) return;
   if(sheet.kind !== 'expense'){ box.innerHTML = ''; return; }
-  const prov = isProvision({ kind:'expense', freq: sheet.freq }) && sheet.cat !== 'epargne';
+  const prov = sheet.cat !== 'epargne', isProv = isProvision({ kind:'expense', freq: sheet.freq });
   const flex = prov && (sheet.flexSel ?? isFlex({ ...sheet, flex: sheet.flex }));
   const keepable = sheet.cat === 'epargne' || flex, kept = typeof sheet.keep === 'boolean' ? sheet.keep : keepsInSerre({ ...sheet });
-  box.innerHTML = (prov ? `<span class="flabel">Type de provision</span><div class="seg" role="group" aria-label="Type de provision"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${flex?100:0}%)"></span>
-    <button data-flex="0" aria-pressed="${!flex}">Obligatoire</button><button data-flex="1" aria-pressed="${flex}">Souple</button></div>
-    <p class="hint">${flex ? "Une enveloppe : tu mets de côté chaque mois et tu dépenses ce qu'elle contient. Jamais de manque." : "Une facture à date fixe : si la provision ne suffit pas, l'appli te prévient."}</p>` : '')
+  box.innerHTML = (prov ? `<span class="flabel">Type de dépense</span><div class="seg" role="group" aria-label="Type de dépense"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${flex?100:0}%)"></span>
+    <button data-flex="0" aria-pressed="${!flex}">Obligatoire</button><button data-flex="1" aria-pressed="${flex}">Envie</button></div>
+    <p class="hint">${flex ? (isProv ? "Une enveloppe : tu mets de côté et tu dépenses ce qu'elle contient. En mode Serré, elle passe à zéro sauf si tu la gardes." : "Une envie (loisirs, sorties, vacances…) : en mode Serré, elle passe à zéro sauf si tu la gardes.") : isProv ? "Une facture à date fixe : si la provision ne suffit pas, l'appli te prévient." : "Une charge qu'on doit payer chaque mois, quoi qu'il arrive."}</p>` : '')
     + (keepable ? `<div class="field" style="margin-top:${prov ? 10 : 0}px"><div class="frow"><span>Garder même en mode Serré</span><span class="muted small" style="flex:1;min-width:0">Sinon, à zéro quand le budget est serré</span><label class="switch"><input type="checkbox" id="f-keep" ${kept ? 'checked' : ''} aria-label="Garder même en mode Serré"><span></span></label></div></div>` : '');
   $('#f-keep')?.addEventListener('change', e => { sheet.keep = e.target.checked; });
 }
@@ -4126,21 +4130,21 @@ document.addEventListener('click', async e => {
     case 'lever-on': if(state.busy) return; state.busy = true; await applyLever(d.id, true); state.busy = false; return;
     case 'lever-off': if(state.busy) return; state.busy = true; await applyLever(d.id, false); state.busy = false; return;
     case 'lever-no': { const no = ls.get('bf.nolever', []) || []; if(!no.includes(d.id)) no.push(d.id); ls.set('bf.nolever', no); toast('Levier écarté : voici une autre piste'); render(); return; }
-    case 'pa-done': { if(state.busy) return; const off = Math.max(-1, Math.min(3, state.planOff || 0)); if(off !== 0) return;
+    case 'pa-done': { if(state.busy) return; const off = Math.max(-1, Math.min(11, state.planOff || 0)); if(off !== 0) return;
       const P = planColumns(off), c = P.cols.find(x => x.key === d.from);
       if(c && d.to === RES.key && c.prov > 0.5 && !d.serre) d.col = c.key; else {
       const id = `${iso(P.per.start)}_tr:${d.from}>${d.to}`; state.busy = true;
       if(state.deposits[id]) await Store.undeposit(id);
       else await Store.deposit(id, { period: iso(P.per.start), col: `tr:${d.from}>${d.to}`, items: {}, by: state.user?.uid || 'local', at: Date.now() });
       state.busy = false; render(); return; } }
-    case 'plan-saved': { if(state.busy) return; const off = Math.max(-1, Math.min(3, state.planOff || 0)), P = planColumns(off), c = P.cols.find(x => x.key === d.col); if(!c) return;
+    case 'plan-saved': { if(state.busy) return; const off = Math.max(-1, Math.min(11, state.planOff || 0)), P = planColumns(off), c = P.cols.find(x => x.key === d.col); if(!c) return;
       const id = depId(P.per, c), name = planName(c).replace(/<[^>]+>/g, ''); state.busy = true;
       if(state.deposits[id]){ const who = state.deposits[id].by === state.user?.uid ? '' : ' (faite par l\'autre membre)'; if(await Store.undeposit(id)) toast(`Mise de côté annulée${who}`); }
       else { const items = {}; c.r.prov.forEach(x => { const a = Math.round(x.a * 100) / 100; if(a > 0) items[x.l.id] = Math.round(((items[x.l.id] || 0) + a) * 100) / 100; });
         if(await Store.deposit(id, { period: iso(P.per.start), col: c.key, items, by: state.user?.uid || 'local', at: Date.now() })) toast(`${eur(c.prov, 0)} ajoutés à la provision · ${name}`);
         else toast('Déjà fait pour ce compte ce mois-ci'); }
       state.busy = false; render(); return; }
-    case 'plan-off': state.planOff = Math.max(-1, Math.min(3, (state.planOff || 0) + +d.d)); render(); window.scrollTo({ top:0 }); return;
+    case 'plan-off': state.planOff = Math.max(-1, Math.min(11, (state.planOff || 0) + +d.d)); render(); window.scrollTo({ top:0 }); return;
     case 'split-income': Store.saveSplit({ mode:'income' }); toast('Répartition selon les revenus'); return;
     case 'recap-month': openMonthRecap(+d.y, +d.m); return;
     case 'recap-year': openYearRecap(+d.y); return;

@@ -6,7 +6,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
  const r = await p.evaluate((D)=>{ F = F || { S:null }; state.hid='audit'; state.user={uid:D.household.members[0]}; state.meta={...state.meta, ...D.household}; state.payments={}; state.deposits={}; state.lines=D.lines;
   const fails=[]; let n=0;
   for(const start of [null,{sav:20000,debt:0},{sav:0,debt:1500}]){ state.meta.start=start; yearCache.k=''; modeCache.k=''; serreCache.k='';
-   for(let off=0; off<=3; off++){ const MP=monthPlan(off); const scopes=['tout',...MP.accounts.map(a=>a.key)];
+   for(let off=0; off<=11; off++){ const MP=monthPlan(off); const scopes=['tout',...MP.accounts.map(a=>a.key)];
     scopes.forEach(sc=>{ const T=moisTotals(MP,sc); ['inc','pay','side','rest'].forEach(k=>{ const G=moisDetail(MP,sc,k); n++;
       const tot = k==='rest' ? G[0]?.v ?? 0 : sum(G,g=>g.v); if(Math.abs(tot-T[k])>1.5) fails.push(`${MP.MI.key} +${off} ${sc} ${k}: détail ${Math.round(tot)} ≠ case ${Math.round(T[k])}`);
       G.forEach(g=>{ n++; if(k!=='rest' && Math.abs(sum(g.items,x=>x.v)-g.v)>1.5) fails.push(`${sc} ${k} ${g.t}: lignes ${Math.round(sum(g.items,x=>x.v))} ≠ groupe ${Math.round(g.v)}`); }); }); }); } }

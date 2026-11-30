@@ -8,12 +8,13 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   const reset=()=>{ yearCache.k=''; modeCache.k=''; serreCache.k=''; };
   const chk=(c,msg)=>{ ok.n++; if(!c) fails.push(msg); };
   const run=(label, lines, start)=>{ state.lines=lines; state.meta.start=start; reset();
-    for(let off=0; off<=3; off++){ const MP=monthPlan(off), T=moisTotals(MP,'tout'), F=sum(MP.free,f=>f.free), tag=`${label} · ${MP.MI.key} · mois+${off}`;
+    for(let off=0; off<=11; off++){ const MP=monthPlan(off), T=moisTotals(MP,'tout'), F=sum(MP.free,f=>f.free), tag=`${label} · ${MP.MI.key} · mois+${off}`;
       chk(Math.abs(T.inc-T.pay-T.side-T.rest)<1, `${tag} : rentrées − à payer − de côté ≠ reste`);
       chk(Math.abs(T.rest-F)<2, `${tag} : reste ${Math.round(T.rest)} ≠ libre des personnes ${Math.round(F)}`);
       chk(Math.abs(sum(MP.accounts,a=>a.rest)-F)<2, `${tag} : somme des restes par compte ≠ libre`);
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
       MP.free.forEach(f=>chk(f.free>=-0.5 && isFinite(f.free), `${tag} : libre négatif ou invalide`));
+      if(MP.MI.key==='serre') MP.accounts.forEach(a=>(a.cur||[]).forEach(x=>chk(!(isEnvie(x.l) && x.l.keep!==true), `${tag} : l'envie « ${x.l.label} » est comptée dans À payer`)));
       MP.transfers.forEach(t=>chk(t.a>=1 && isFinite(t.a), `${tag} : virement invalide ${t.a}`));
       if(off===0){ const j=jetLine(MP), want=eur(Math.max(0,Math.round(T.rest)),0); chk(MP.warn.length || j.includes(want), `${tag} : Jet annonce un autre reste que ${want}`); }
       // mois suivant cohérent : ce qui est gardé se retrouve dans la réserve
@@ -28,7 +29,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   state.lines=base; state.meta.start=null; reset(); const MP0=monthPlan(0);
   if(MP0.MI.key==='serre'){ const r0=moisTotals(MP0,'tout').rest;
     keepable().filter(l=>!keepsInSerre(l)).forEach(l=>{ const lines=base.map(x=>x.id===l.id?{...x,keep:true}:x); state.lines=lines; reset(); const MP=monthPlan(0), r1=moisTotals(MP,'tout').rest;
-      const m = isProvision(l) ? yearlyRaw(l)/12 : yearlyRaw(l)/12; run('garde '+l.label, lines, null);
+      const P0=planColumns(0), m = sum(P0.cols, c => sum([...c.r.cur, ...c.r.prov, ...c.r.save].filter(x=>x.l.id===l.id), x=>x.a)); run('garde '+l.label, lines, null);
       chk(MP.warn.length || Math.abs((r0-r1)-m) < 2, `garder « ${l.label} » (${Math.round(m)} €/mois) change le reste de ${Math.round(r0-r1)} €`); });
   }
   return { n: ok.n, fails };
