@@ -199,7 +199,7 @@ service cloud.firestore {
 
     // who : ligne attribuée à un membre précis du foyer (absent = commune).
     function validLine(d, hid) {
-      return d.keys().hasOnly(['kind', 'label', 'amount', 'freq', 'cat', 'due', 'end', 'parts', 'variable', 'saved', 'pro', 'who', 'payer', 'flex', 'pause', 'keep', 'example', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['kind', 'label', 'amount', 'freq', 'cat', 'due', 'end', 'parts', 'variable', 'saved', 'pro', 'who', 'payer', 'flex', 'pause', 'keep', 'env', 'example', 'createdAt', 'updatedAt'])
         && d.keys().hasAll(['kind', 'label', 'amount', 'freq', 'cat'])
         && d.kind in ['income', 'expense']
         && d.label is string && d.label.size() > 0 && d.label.size() <= 60
@@ -214,6 +214,7 @@ service cloud.firestore {
         && (!('pro' in d) || (d.pro is int && d.pro >= 0 && d.pro <= 100))
         && (!('flex' in d) || d.flex is bool)   // provision souple (enveloppe) ou obligatoire
         && (!('keep' in d) || d.keep is bool)   // gardée même en mode Serré
+        && (!('env' in d) || d.env is bool)   // dépense mensuelle « mis de côté » (vacances, anniversaires…)
         && (!('pause' in d) || (d.pause is map && d.pause.keys().hasOnly(['until', 'pct']) && d.pause.until is string && d.pause.until.size() == 10
               && d.pause.pct is int && d.pause.pct >= 0 && d.pause.pct <= 100))   // levier de stratégie : montant réduit jusqu'à une date
         && (!('payer' in d) || d.payer == 'perso')   // ligne mixte payée par le compte privé ou commun (sinon : par le compte pro)

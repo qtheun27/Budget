@@ -367,4 +367,6 @@ test('provision souple ou obligatoire : booléen seulement', async () => {
   await assertFails(setDoc(doc(as('A'), 'households/h1/lines/p4'), { ...line, pause: { until: '2027-09-01', pct: 0, x: 1 } }));
   await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/k1'), { ...line, keep: true }));
   await assertFails(setDoc(doc(as('A'), 'households/h1/lines/k2'), { ...line, keep: 'oui' }));
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/e1'), { ...line, env: true }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/lines/e2'), { ...line, env: 1 }));
 });
