@@ -410,6 +410,9 @@ button.row:hover{background:var(--fill2)}
 .b-gh span:first-child{display:flex;flex-direction:column;gap:1px;text-transform:none;letter-spacing:0}.b-gh b{font-size:15px;color:var(--fg)}.b-gh small{font-size:12.5px;color:var(--fg2);font-weight:500}
 .b-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:700;margin-left:6px;vertical-align:1px}
 .b-tag.zero{background:var(--orange-soft);color:var(--orange)}.b-tag.keep{background:var(--green-soft);color:var(--green)}.b-tag.end{background:rgba(10,102,255,.1);color:var(--accent)}
+.td-more{width:100%;border:none;text-align:left;color:var(--fg)}.td-link{flex:none;font-size:13.5px;font-weight:600;color:var(--accent)}
+.ks-sum{width:100%;text-align:center;background:var(--green-soft);border-radius:12px;padding:10px;font-size:15px}.ks-sum b{color:var(--green)}
+.ks-list{width:100%;text-align:left;display:flex;flex-direction:column}.ks-r{display:flex;align-items:center;gap:12px;min-height:58px;border-top:.5px solid var(--sep)}.ks-t{flex:1;min-width:0;display:flex;flex-direction:column}
 .pa-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:15px;margin:14px 2px 8px}
 .pa-list{display:flex;flex-direction:column;gap:6px}
 .pa-row{display:flex;align-items:flex-start;gap:8px;background:var(--bg);border-radius:14px;padding:8px 8px 8px 10px;transition:opacity .2s}
@@ -2441,18 +2444,20 @@ function yearPlan(){
   }
   // Coussin de chaque personne : on garde dans la réserve ce qu'il faudra pour les mois plus faibles qui suivent,
   // on y reprend ce qui manque un mois difficile, et on libère ce qui n'est plus utile.
-  const sim = {}, st = startPoint(), sh = personShares();
-  Object.keys(months[0].by).forEach(u => {
-    const r = months.map(m => m.by[u] || 0); let B = st.sav * (u === 'all' ? 1 : (sh[u] ?? 1)) - st.debt * (u === 'all' ? 1 : st.who ? (st.who === u ? 1 : 0) : (sh[u] ?? 1));
-    sim[u] = r.map((rk, kk) => {
-      let cum = 0, keep = 0, until = null;
-      for(let j = kk + 1; j < r.length; j++){ cum += r[j]; if(-cum > keep + 0.5){ keep = -cum; until = j; } }
-      // l'épargne déjà là couvre les mois durs, mais on ne la dépense pas pour vivre : le libre ne dépasse pas ce que le mois rapporte
-      const free = Math.max(0, Math.min(rk, B + rk - keep)), end = B + rk - free, flow = end - B; B = end;
-      return { r: rk, keep, until: until != null ? months[until] : null, free, flow, B: end };
-    });
+  // Calcul pour le foyer entier (une réserve commune), puis le libre se partage selon la règle du pot commun.
+  const sim = {}, st = startPoint(), sh = personShares(), persons = Object.keys(months[0].by);
+  const rh = months.map(m => persons.reduce((a, u) => a + (m.by[u] || 0), 0));
+  let B = st.sav - st.debt;
+  const hsim = rh.map((rk, kk) => {
+    let cum = 0, keep = 0, until = null;
+    for(let j = kk + 1; j < rh.length; j++){ cum += rh[j]; if(-cum > keep + 0.5){ keep = -cum; until = j; } }
+    // l'épargne déjà là couvre les mois durs, mais on ne la dépense pas pour vivre : le libre ne dépasse pas ce que le mois rapporte
+    const free = Math.max(0, Math.min(rk, B + rk - keep)), end = B + rk - free, flow = end - B; B = end;
+    return { r: rk, keep, until: until != null ? months[until] : null, free, flow, B: end };
   });
-  return (yearCache = { k, v: { months, sim } }).v;
+  persons.forEach(u => { const p = persons.length > 1 ? (sh[u] ?? 1 / persons.length) : 1;
+    sim[u] = months.map((m, kk) => { const h = hsim[kk], r = m.by[u] || 0, free = h.free * p; return { r, keep: h.keep * p, until: h.until, free, flow: r - free, B: h.B }; }); });
+  return (yearCache = { k, v: { months, sim, hsim } }).v;
 }
 /* ================= stratégie ================= */
 /** Levier appliqué sur une ligne : montant réduit (pct %) jusqu'à une date. */
@@ -2474,7 +2479,7 @@ function simulate(changes){
   try { const Y = yearPlan(); return { short: shortOf(Y), year: sum(Y.months.slice(0, 12), m => m.tot) }; }
   finally { state.lines = keep; yearCache = keepC; }
 }
-const shortOf = Y => sum(Object.values(Y.sim), a => Math.max(0, -Math.min(0, ...a.slice(0, 12).map(x => x.B))));
+const shortOf = Y => Y.hsim ? Math.max(0, -Math.min(0, ...Y.hsim.slice(0, 12).map(x => x.B))) : sum(Object.values(Y.sim), a => Math.max(0, -Math.min(0, ...a.slice(0, 12).map(x => x.B))));
 function strategy(){
   const Y = yearPlan(); if(stratCache.k === yearCache.k + (ls.get('bf.nolever', []) || []).join()) return stratCache.v;
   const t = today0(), act = state.lines.filter(l => isActive(l)), M = Y.months.slice(0, 12);
@@ -2605,7 +2610,7 @@ const MODES = {
   respire: { key:'respire', label:'Ça respire', tone:'good' }
 };
 const startPoint = () => { const s = state.meta.start || {}; return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0), who: people().includes(s.who) ? s.who : null }; };
-const keepsInSerre = l => l.keep === true || (l.cat === 'epargne' && lineHas(l, ['pension']));
+const keepsInSerre = l => l.keep === true || (l.keep !== false && l.cat === 'epargne' && lineHas(l, ['pension']));
 const canKeep = l => l.kind === 'expense' && (l.cat === 'epargne' || (isProvision(l) && isFlex(l)));
 let modeCache = { k:'', v:null };
 /** Résultat d'un mois en mode Serré, par compte : on paie ce qui tombe, sans lissage. */
@@ -2655,21 +2660,21 @@ function serreSeq(off){
   for(let o = 0; o < N; o++){ const sc = serreCols(planColumns(o), o), r = {}; persons.forEach(u => r[u] = 0);
     sc.forEach(x => { if(x.c.key === 'common' && multi) persons.forEach(u => r[u] += x.net * pct[u]); else r[owner(x.c)] += x.net; });
     R.push(r); cols.push(sc); }
+  // Foyer entier : une réserve commune ; le libre se partage selon la règle du pot commun.
+  const rh = R.map(x => persons.reduce((a, u) => a + x[u], 0));
+  const debtShare = u => st.who && multi ? (st.who === u ? 1 : 0) : share(u);
+  const debtNow = Math.min(st.debt, Math.max(0, rh[0])); rh[0] -= debtNow; if(rh.length > 1) rh[1] -= st.debt - debtNow;
+  let cum = 0, need = 0; for(let j = 1; j <= H_SERRE && j < rh.length; j++){ cum += rh[j]; need = Math.max(need, -cum); }
+  let B = Math.min(st.sav, need); const hs = [];
+  for(let k = 0; k < rh.length; k++){
+    let level = Infinity, c2 = B; for(let j = k; j <= k + H_SERRE && j < rh.length; j++){ c2 += rh[j]; level = Math.min(level, c2 / (j - k + 1)); }
+    const free = Math.max(0, Math.min(level, B + rh[k])); let hard = null;
+    for(let j = k + 1; j <= k + H_SERRE && j < rh.length; j++) if(rh[j] < -0.5){ hard = budgetPeriod(j).month; break; }
+    B = B + rh[k] - free; hs.push({ free, B, hardMonth: hard });
+  }
   const seq = {};
-  persons.forEach(u => {
-    const r = R.map(x => x[u]); seq[u] = [];
-    // dette : payée d'abord, le reste le mois suivant
-    const debt = st.debt * (st.who && multi ? (st.who === u ? 1 : 0) : share(u)), debtNow = Math.min(debt, Math.max(0, r[0])); r[0] -= debtNow; if(r.length > 1) r[1] -= debt - debtNow;
-    // épargne déclarée : seulement ce qu'il faut pour les mois durs des 3 prochains mois
-    let cum = 0, need = 0; for(let j = 1; j <= H_SERRE && j < r.length; j++){ cum += r[j]; need = Math.max(need, -cum); }
-    let B = Math.min(st.sav * share(u), need);
-    for(let k = 0; k < r.length; k++){
-      let level = Infinity, c2 = B; for(let j = k; j <= k + H_SERRE && j < r.length; j++){ c2 += r[j]; level = Math.min(level, c2 / (j - k + 1)); }
-      const free = Math.max(0, Math.min(level, B + r[k])), flow = r[k] - free; let hard = null;
-      for(let j = k + 1; j <= k + H_SERRE && j < r.length; j++) if(r[j] < -0.5){ hard = budgetPeriod(j).month; break; }
-      B = B + flow; seq[u].push({ r: r[k], free, flow, B, debtNow: k === 0 ? debtNow : 0, hardMonth: hard });
-    }
-  });
+  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = hs[k].free * share(u);
+    return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, debtNow: k === 0 ? d : 0, hardMonth: hs[k].hardMonth }; }); });
   return (serreCache = { k:key, v:{ seq, cols } }).v;
 }
 /** Plan du mois (off = décalage en mois) : comptes, virements, factures à payer, libre par personne. */
@@ -2685,15 +2690,15 @@ function monthPlan(off = 0){
       const billsRes = sum(c.r.bills.filter(x => !x.paid), x => x.fromRes);
       const inc = c.inc + tin, pay = c.toPay + c.late + billsRes + sum(tout.filter(t => t.to.key !== RES.key), t => t.a), side = sum(tout.filter(t => t.to.key === RES.key), t => t.a);
       return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side }; });
-    return { MI, P, off, accounts, transfers:A.rows, bills, free:A.info, warn: MI.eff > 0.5 ? A.info.filter(i => i.short).map(i => ({ uid:i.uid, a:-i.short.B, month:i.short.mo.month })) : [] };
+    return { MI, P, off, accounts, transfers:A.rows, bills, free:A.info, warn: MI.eff > 0.5 ? A.info.filter(i => i.short).slice(0, 1).map(i => ({ uid:null, a:-i.short.B, month:i.short.mo.month })) : [] };
   }
   // ---- Serré : cascade sur 3 mois, mois après mois (ce qui est gardé un mois est reporté au suivant) ----
   const pct = personShares(), persons = multi ? people() : ['all'];
   const owner = c => multi ? c.uid : 'all';
   const share = u => multi ? pct[u] : 1;
   const SQ = serreSeq(off), cols0 = SQ.cols[off], out = {}, warn = [];
-  persons.forEach(u => { const q = SQ.seq[u][off]; out[u] = q;
-    for(let j = off; j < SQ.seq[u].length; j++){ const x = SQ.seq[u][j]; if(x.B < -0.5){ warn.push({ uid: u === 'all' ? null : u, a: -x.B, month: budgetPeriod(j).month, now: j === off }); break; } } });
+  persons.forEach(u => { out[u] = SQ.seq[u][off]; });
+  { const s0 = SQ.seq[persons[0]]; for(let j = off; j < s0.length; j++){ if(s0[j].B < -0.5){ warn.push({ uid: null, a: -s0[j].B, month: budgetPeriod(j).month, now: j === off }); break; } } }
   // virements : pot commun, couverture du pro, réserve
   const tr = []; const byKey = Object.fromEntries(P.cols.map(c => [c.key, c]));
   const add = (from, to, a, u, det) => { a = Math.round(a); if(a < 1) return; const t = tr.find(x => x.from.key === from.key && x.to.key === to.key); if(t){ t.a += a; t.det.push(...det); } else tr.push({ from, to, a, u, det:[...det] }); };
@@ -2748,6 +2753,19 @@ function viewJet(){
     ${canAskAI() ? `<div class="jp-in">${jetInput()}<p class="muted small jc-note">Jet utilise une IA : il peut se tromper, vérifie les décisions importantes.</p></div>` : ''}
     <p class="muted small" style="text-align:center">Besoin d'une personne ? <a class="link" href="#aide">Écrire au support</a></p>
   </div>`;
+}
+/** Lignes qu'on peut garder en mode Serré : épargne et envies (provisions souples). */
+const keepable = () => state.lines.filter(l => isActive(l) && canKeep(l)).sort((a, b) => (a.cat === 'epargne' ? 0 : 1) - (b.cat === 'epargne' ? 0 : 1) || yearlyRaw(b) - yearlyRaw(a));
+function openKeepSheet(){
+  const L = keepable(), rest = Math.round(moisTotals(monthPlan(0), 'tout').rest), multi = people().length >= 2;
+  const row = l => { const on = keepsInSerre(l), auto = on && l.keep !== true && l.cat === 'epargne';
+    return `<div class="ks-r"><span class="ks-t"><b>${esc(l.label)}</b><span class="muted small">${l.cat === 'epargne' ? 'Épargne' : 'Envie'} · ${eur(yearlyRaw(l) / 12, 0)}/mois${multi ? ` · ${whoOf(l) ? esc(firstName(whoOf(l))) : 'commun'}` : ''}${auto ? ' · gardée d\'office (avantage fiscal)' : ''}</span></span>
+      <label class="switch"><input type="checkbox" data-keep="${esc(l.id)}" ${on ? 'checked' : ''} aria-label="Garder ${esc(l.label)}"><span></span></label></div>`; };
+  jetPanelRaw(`<h2 class="jet-title">Ce qu'on garde en mode Serré</h2>
+    <p class="jet-text">En mode Serré, l'épargne et les envies passent à zéro pour garder de quoi vivre. Coche ce que vous voulez garder quand même.</p>
+    <div class="ks-sum">Reste à dépenser ce mois-ci : <b class="num">${eur(rest, 0)}</b></div>
+    <div class="ks-list">${L.map(row).join('') || '<p class="muted">Aucune ligne d\'épargne ou d\'envie.</p>'}</div>
+    <button class="btn primary block press" data-act="close">OK</button>`);
 }
 /* ================= Mon mois ================= */
 const accLabel = (c, multi) => c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)}${c.pro ? ' pro' : ''}` : (c.pro ? 'Pro' : 'Privé');
@@ -2821,7 +2839,7 @@ function viewMois(){
   const internal = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key && inScope([t.from.key, t.to.key]));
   const reserve = MP.transfers.filter(t => (t.from.key === RES.key || t.to.key === RES.key) && inScope([t.from.key, t.to.key]));
   const kept = MP.accounts.filter(a => inScope([a.key])).flatMap(a => (a.kept || []).map(x => ({ x, a })));
-  const paused = MI.key === 'serre' && off === 0 && scope === 'tout' ? state.lines.filter(l => isActive(l) && l.kind === 'expense' && l.cat === 'epargne' && !keepsInSerre(l)) : [];
+  const paused = MI.key === 'serre' && off === 0 && scope === 'tout' ? keepable().filter(l => !keepsInSerre(l)) : [];
   const trRow = t => { const on = off === 0 && trDone(MP, t); return `<div class="td-i${on ? ' ok' : ''}"><span class="td-c">${accChip(t.from, multi)}${ic('chev', 2.6)}${accChip(t.to, multi)}</span>
       <span class="td-tx"><b>${accLabel(t.from, multi)} → ${accLabel(t.to, multi)}</b><span>${esc(t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · '))}</span></span><b class="num">${eur(t.a, 0)}</b>
       ${off === 0 ? `<button class="td-ck press" data-act="pa-done" data-from="${esc(t.from.key)}" data-to="${esc(t.to.key)}"${MI.key === 'serre' ? ' data-serre="1"' : ''} aria-pressed="${on}" aria-label="Virement fait">${ic('check', 2.8)}</button>` : ''}</div>`; };
@@ -2831,8 +2849,8 @@ function viewMois(){
   const groups = [
     ['Payer', debtRow + bills.map(billRow).join('')],
     ['Virer après le salaire', internal.map(trRow).join('')],
-    ['Mettre de côté', reserve.map(trRow).join('') + kept.map(({ x, a }) => `<div class="td-i"><span class="td-c">${accChip(a.c, multi)}</span><span class="td-tx"><b>${esc(x.l.label)}</b><span>gardée même en Serré</span></span><b class="num">${eur(x.a, 0)}</b>${x.l.keep === true ? `<button class="btn gray press td-keep" data-act="keep-line" data-id="${esc(x.l.id)}" data-v="0">Arrêter</button>` : ''}</div>`).join('')
-      + paused.map(l => `<div class="td-i paused"><span class="td-c"><span class="avatar sm mc-ic res">${ic('jar', 2)}</span></span><span class="td-tx"><b>${esc(l.label)}</b><span>en pause (mode Serré) · ${eur(yearlyRaw(l) / 12 * shareOf(l), 0)}/mois</span></span><button class="btn tint press td-keep" data-act="keep-line" data-id="${esc(l.id)}" data-v="1">Garder</button></div>`).join('')]
+    ['Mettre de côté', reserve.map(trRow).join('') + kept.map(({ x, a }) => `<div class="td-i"><span class="td-c">${accChip(a.c, multi)}</span><span class="td-tx"><b>${esc(x.l.label)}</b><span>gardée même en Serré</span></span><b class="num">${eur(x.a, 0)}</b></div>`).join('')
+      + (paused.length ? `<button class="td-i td-more press" data-act="keep-open"><span class="td-c"><span class="avatar sm mc-ic res">${ic('jar', 2)}</span></span><span class="td-tx"><b>${paused.length} ligne${paused.length > 1 ? 's' : ''} en pause</b><span>épargne et envies · ${eur(sum(paused, l => yearlyRaw(l) / 12), 0)}/mois</span></span><span class="td-link">Choisir ce qu'on garde ›</span></button>` : '')]
   ].filter(g => g[1]);
   const nAll = bills.length + internal.length + reserve.length, nDone = bills.filter(b => b.paid).length + (off === 0 ? [...internal, ...reserve].filter(t => trDone(MP, t)).length : 0);
   const showStart = off <= 0 && scope === 'tout';
@@ -4014,6 +4032,7 @@ document.addEventListener('click', async e => {
       const before = Math.round(moisTotals(monthPlan(0), 'tout').rest);
       await Store.save({ ...l, keep: on }); const after = Math.round(moisTotals(monthPlan(0), 'tout').rest);
       toast(on ? `${l.label} gardée : reste ${eur(before, 0)} → ${eur(after, 0)}` : `${l.label} en pause pendant le mode Serré`); return; }
+    case 'keep-open': openKeepSheet(); return;
     case 'mscope': state.mScope = d.k; state.mTile = null; render(); return;
     case 'mtile': state.mTile = state.mTile === d.k ? null : d.k; render(); return;
     case 'start-tog': e.preventDefault(); state.startOpen = !state.startOpen; render(); return;
@@ -4139,6 +4158,12 @@ document.addEventListener('change', async e => {
   toast(key==='reminders' ? (el.checked ? 'Rappels réactivés' : 'Rappels suspendus pour tous') : (el.checked ? 'Création de foyers ouverte' : 'Création de foyers fermée'));
 });
 document.addEventListener('change', e => { const el = e.target; if(el.id && /^(a|o|h)-/.test(el.id)) state.form[el.id] = el.type==='checkbox' ? el.checked : el.value; });
+document.addEventListener('change', async e => {
+  const id = e.target?.dataset?.keep; if(!id) return;
+  const l = state.lines.find(x => x.id === id); if(!l) return;
+  await Store.save({ ...l, keep: e.target.checked });
+  if(!$('#sheet').hidden && document.querySelector('.ks-list')) openKeepSheet();
+});
 document.addEventListener('submit', async e => {
   if(e.target.id === 'jet-form'){ e.preventDefault(); const q = $('#jet-q')?.value; if(!q || !q.trim()) return; if(state.route !== 'jet'){ closeSheet(); location.hash = '#jet'; setTimeout(() => sendJet(q), 60); } else sendJet(q); return; }
   const form = e.target; if(!['auth-form','create-form','join-form','name-form','profile-form'].includes(form.id)) return;
