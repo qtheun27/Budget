@@ -52,15 +52,21 @@ export const messageSupport = onDocumentCreated({ document: 'support/{uid}/messa
 
 // ---------- Jet : questions libres (IA) ----------
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
+const GLOBAL_DAILY_LIMIT = 150;   // questions par jour pour toute l'appli (≈ 3 € maximum)
 export const askJet = onCall({ secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 90, memory: '256MiB', maxInstances: 3 }, async req => {
   const uid = req.auth?.uid; if(!uid) throw new HttpsError('unauthenticated', 'Connecte-toi pour parler à Jet.');
   const { question, context, history } = req.data || {};
   if(typeof question !== 'string' || !question.trim()) throw new HttpsError('invalid-argument', 'Question vide.');
   // Limite quotidienne par personne (compteur côté serveur, illisible pour l'appli)
   const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
-  const ref = db.doc(`aiUsage/${uid}`);
-  const n = await db.runTransaction(async t => { const d = (await t.get(ref)).data() || {}; const c = d.day === day ? (d.n || 0) : 0;
-    if(c >= DAILY_LIMIT) return -1; t.set(ref, { day, n: c + 1, at: Date.now() }); return c + 1; });
+  // + plafond global de l'appli (tous comptes confondus) : protège la facture même si quelqu'un crée des comptes en série.
+  const ref = db.doc(`aiUsage/${uid}`), gref = db.doc('aiUsage/_global');
+  const n = await db.runTransaction(async t => {
+    const d = (await t.get(ref)).data() || {}, g = (await t.get(gref)).data() || {};
+    const c = d.day === day ? (d.n || 0) : 0, gc = g.day === day ? (g.n || 0) : 0;
+    if(gc >= GLOBAL_DAILY_LIMIT) return -2; if(c >= DAILY_LIMIT) return -1;
+    t.set(ref, { day, n: c + 1, at: Date.now() }); t.set(gref, { day, n: gc + 1 }); return c + 1; });
+  if(n === -2) throw new HttpsError('resource-exhausted', "Jet a beaucoup travaillé aujourd'hui. Reviens demain !");
   if(n < 0) throw new HttpsError('resource-exhausted', `Tu as posé ${DAILY_LIMIT} questions aujourd'hui. Jet se repose, reviens demain !`);
   try {
     const r = await runJet({ apiKey: ANTHROPIC_API_KEY.value(), question: question.trim(), context, history: Array.isArray(history) ? history : [] });
