@@ -352,6 +352,13 @@ button.row:hover{background:var(--fill2)}
 .pb-r:last-child{border-bottom:0}.pb-r>b{text-align:right;font-weight:650}.pb-r>b.in{color:var(--green)}
 .pb-hd{font-size:11.5px;color:var(--fg2);font-weight:600;border-bottom:0;padding-bottom:0}.pb-hd span{text-align:right}.pb-hd span:first-child{text-align:left}
 .pb-n{display:flex;align-items:center;gap:6px;font-weight:600;min-width:0;white-space:nowrap}.pb-n .avatar.sm{width:24px;height:24px;font-size:11px;flex:none}
+.ask-btn{flex:none;width:26px;height:26px;border-radius:50%;background:var(--fill,rgba(120,120,128,.12));color:var(--fg2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;justify-content:center;margin-left:auto}
+.ask-a{text-align:left;margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px;font-size:15px;max-width:38ch}
+.ask-q{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px}
+.ask-q .chip{height:auto;min-height:32px;padding:6px 12px;border-radius:16px;background:var(--fill,rgba(120,120,128,.12));font-size:13.5px;font-weight:600;color:var(--accent)}
+.ask-bar{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px}.ask-bar>span{flex:1;display:flex;flex-direction:column}.ask-bar svg{width:16px;height:16px;color:var(--fg2)}
+.guide{display:flex;gap:12px;align-items:flex-start}.guide ol{margin:6px 0 10px;padding-left:18px;font-size:14px;display:flex;flex-direction:column;gap:3px}
+.guide-a{display:flex;gap:14px;align-items:center}.guide-a .btn{height:36px;padding:0 16px}
 .pa-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:15px;margin:14px 2px 8px}
 .pa-list{display:flex;flex-direction:column;gap:6px}
 .pa-row{display:flex;align-items:flex-start;gap:8px;background:var(--bg);border-radius:14px;padding:8px 8px 8px 10px;transition:opacity .2s}
@@ -1718,8 +1725,10 @@ function viewHome(){
   <div class="grid two">
     <div class="col">
       ${jetTip(T, up)}
+      ${guideCard()}
       ${strategyCard()}
       ${planCard()}
+      ${state.lines.length ? askBar() : ''}
       <section>
         <div class="card-h" style="padding:0 4px;margin:4px 0 8px"><h2>Prochaines échéances</h2><a class="link" href="#echeancier">Échéancier</a></div>
         <div class="list">${up.length ? up.map(({l,d,amt,part})=>`<button class="row press row-pay" data-edit="${esc(l.id)}">
@@ -2456,7 +2465,7 @@ function strategyCard(){
       <div class="sl-a"><b class="num">+${eur(x.gain, 0)}</b>${on ? `<button class="link" data-act="lever-off" data-id="${x.id}">Annuler</button>` : `<button class="btn tint press sl-go" data-act="lever-on" data-id="${x.id}">Appliquer</button><button class="link sl-no" data-act="lever-no" data-id="${x.id}">Pas pour nous</button>`}</div></div>`;
   const ok = S.goal > 0.5 && S.covered >= S.goal - 0.5;
   return `<section class="card strat">
-    <div class="st-top"><span class="pill ${L.c}">${L.t}</span><h2>${L.ph}</h2>${S.level === 'tendu' || S.level === 'crise' ? `<span class="muted small">jusqu'en ${untilTxt}</span>` : ''}</div>
+    <div class="st-top"><span class="pill ${L.c}">${L.t}</span><h2>${L.ph}</h2>${askBtn('level')}</div>${S.level === 'tendu' || S.level === 'crise' ? `<div class="muted small" style="margin-top:2px">jusqu'en ${untilTxt}</div>` : ''}
     ${S.goal > 0.5 ? `<div class="st-goal"><div class="st-gl"><span>${ok ? 'Objectif atteint ✓' : `Objectif : trouver ${eur(S.goal, 0)}`}</span><b class="num">${eur(S.covered, 0)} / ${eur(S.goal, 0)}</b></div>
       <div class="prog ${ok ? 'good' : ''}"><span style="width:${pct}%"></span></div></div>` : `<p class="muted small" style="margin:6px 0 0">${S.level === 'confortable' ? `Un mois ordinaire laisse environ ${eur(S.ord, 0)} : de quoi épargner plus ou avancer vos projets.` : 'Le budget tient. Gardez le surplus des bons mois dans la réserve.'}</p>`}
     ${S.applied.map(x => lever(x, true)).join('')}${ok ? '' : S.offers.map(x => lever(x, false)).join('')}
@@ -2470,6 +2479,72 @@ async function applyLever(id, on){
   toast(on ? `${x.title} : appliqué jusqu'en ${lastMonth(S.until)}` : `${x.title} : annulé`);
   render();
 }
+/* ================= Demande à Jet ================= */
+/** Questions toutes prêtes ; chaque réponse est courte et utilise les chiffres du foyer. */
+function askAnswers(){
+  const me = state.user?.uid, multi = people().length >= 2, P = planColumns(0), A = planActions(P, 0), S = strategy();
+  const mine = A.rows.filter(t => !multi || t.u === me || (t.from.uid === me));
+  const free = A.info.find(i => !multi || i.uid === me) || A.info[0];
+  const lv = LEVEL[S.level];
+  const act = state.lines.filter(l => isActive(l));
+  const flexible = act.filter(l => l.kind === 'expense' && ['loisirs', 'alimentation', 'abonnements', 'shopping'].includes(l.cat)).sort((a, b) => yearlyRaw(b) - yearlyRaw(a)).slice(0, 3);
+  const Q = [];
+  if(act.filter(l => !l.example).length < 5) Q.push({ id:'start', q:'Par où commencer ?', pose:'coucou', a:[
+    'Ajoute tes <b>revenus</b> (salaires, allocations) avec le jour où ils arrivent.',
+    'Ajoute tes <b>dépenses</b> : les fixes (crédit, énergie), puis les irrégulières (assurances, taxes) avec leur date.',
+    multi ? 'Choisis comment vous partagez le <b>compte commun</b>.' : 'Invite ton ou ta partenaire si vous gérez à deux.',
+    'Jet calcule ensuite le plan de chaque mois.'] });
+  Q.push({ id:'read', q:"Comment lire l'accueil ?", pose:'coucou', a:[
+    '<b>1. Stratégie</b> : ta situation en un mot, et ce qu\'il faut faire.',
+    '<b>2. Le mois</b> : ce qui rentre, les factures, et ce qu\'il faut mettre de côté pour chaque compte.',
+    '<b>3. Virements</b> : fais-les après le salaire, coche-les.',
+    '<b>4. Libre</b> : l\'argent que tu peux dépenser sans souci.'] });
+  if(mine.length) Q.push({ id:'transfer', q:'Pourquoi ces virements ?', pose:'reflechit', a: mine.slice(0, 4).map(t => `<b>${eur(t.a, 0)}</b> ${t.to.key === 'common' ? 'vers le commun' : t.to.key === RES.key ? 'vers la réserve' : t.from.key === RES.key ? 'de la réserve' : `vers ${t.to.pro ? 'le pro' : 'le privé'}`} : ${t.det.slice(0, 3).map(x => `${esc(x.t.charAt(0).toLowerCase() + x.t.slice(1))} ${x.a < 0 ? '−' : ''}${eur(Math.abs(x.a), 0)}`).join(', ')}.`) });
+  Q.push({ id:'reserve', q:"C'est quoi la réserve ?", pose:'reflechit', a:[
+    'Un <b>compte épargne du foyer</b>, à ouvrir si vous n\'en avez pas.',
+    'Chaque mois, il reçoit les <b>provisions</b> (factures annuelles, impôts…) et le surplus des <b>bons mois</b>.',
+    'Quand une grosse facture tombe ou qu\'un mois est lourd, il <b>rend l\'argent</b> au bon compte. Jet te dit quand.'] });
+  if(free && free.free < 0.5) Q.push({ id:'free', q:"Pourquoi je n'ai rien de libre ?", pose:'reflechit', a:[
+    'Tout ce qui reste ce mois-ci est <b>gardé pour les mois plus lourds</b> qui arrivent.',
+    free.short ? `Sans ça, il manquerait <b>${eur(-free.short.B, 0)}</b> d'ici ${MONTHS_L[free.short.mo.month]}.` : 'Dès que les mois lourds sont couverts, le libre réapparaît.',
+    S.offers.length ? 'Regarde la carte <b>Stratégie</b> : un levier peut changer ça.' : ''].filter(Boolean) });
+  Q.push({ id:'level', q:`Que veut dire « ${lv.t} » ?`, pose: S.level === 'confortable' ? 'bravo' : 'reflechit', a:[
+    { crise:"Sur 12 mois, vous dépensez plus que vous ne gagnez. Il faut agir : la carte Stratégie propose quoi réduire.",
+      tendu:"Sur l'année ça tient, mais certains mois sont difficiles. On garde l'argent des bons mois et on choisit un levier si besoin.",
+      equilibre:"Le budget tient, avec peu de marge. Priorité : remplir la réserve pour les imprévus.",
+      confortable:"Le budget tient avec de la marge. Vous pouvez épargner plus ou avancer vos projets." }[S.level],
+    `Un mois ordinaire finit à <b>${S.ord < 0 ? '−' : '+'}${eur(Math.abs(S.ord), 0)}</b>.`,
+    S.ends[0] ? `Bonne nouvelle : <b>${esc(S.ends[0].label)}</b> se termine en ${MONTHS_L[+S.ends[0].end.slice(5, 7) - 1]} ${S.ends[0].end.slice(0, 4)} (+${eur(yearlyRaw(S.ends[0]) / 12, 0)}/mois).` : ''].filter(Boolean) });
+  Q.push({ id:'flex', q:'Souple ou obligatoire ?', pose:'reflechit', a:[
+    '<b>Obligatoire</b> : une facture à date fixe (assurance, taxe, TVA). Elle tombe, quoi qu\'il arrive.',
+    '<b>Souple</b> : une enveloppe (vêtements, cadeaux, coiffeur). Tu dépenses ce qu\'il y a dedans, jamais plus.',
+    'Tu peux changer le type dans chaque ligne.'] });
+  Q.push({ id:'less', q:'Comment dépenser moins ?', pose:'reflechit', a:[
+    ...flexible.map(l => `<b>${esc(l.label)}</b> : ${eur(yearlyRaw(l) / 12, 0)}/mois. −10 % = ${eur(yearlyRaw(l) / 120, 0)} de plus chaque mois.`),
+    act.some(l => l.cat === 'energie') ? 'Compare ton énergie sur le simulateur de la <b>CREG</b> : changer est gratuit.' : '',
+    'Les abonnements oubliés (TV, streaming, sport) sont souvent les plus faciles à couper.'].filter(Boolean) });
+  return Q;
+}
+function openAsk(id){
+  const Q = askAnswers(), cur = Q.find(q => q.id === id);
+  jetPanelRaw(`${jet(cur ? cur.pose : 'coucou', cur ? 110 : 150, 'in')}
+    <h2 class="jet-title">${cur ? esc(cur.q) : 'Une question ?'}</h2>
+    ${cur ? `<ul class="ask-a">${cur.a.map(t => `<li>${t}</li>`).join('')}</ul>` : '<p class="jet-text">Choisis une question, je te réponds avec tes chiffres.</p>'}
+    <div class="ask-q">${Q.filter(q => q.id !== id).map(q => `<button class="chip press" data-act="ask" data-id="${q.id}">${esc(q.q)}</button>`).join('')}</div>
+    <a class="link small" href="#aide" data-act="close">Une autre question ? Écris-nous</a>`);
+}
+function jetPanelRaw(inner){
+  sheet = null; catSheet = null; tplSheet = null; splitSheet = null; goalSheet = null; paySheet = null;
+  showPanel(`<div class="sheet-h"><div class="grab"></div></div><div class="sheet-b jet-panel">${inner}</div>`);
+}
+const askBtn = id => `<button class="ask-btn press" data-act="ask" data-id="${id}" aria-label="Explication de Jet">?</button>`;
+function guideCard(){
+  if(ls.get('bf.guide', false) || !state.lines.some(l => !l.example)) return '';
+  return `<section class="card guide">${jet('coucou', 56)}<div class="grow"><b>Comment lire l'accueil</b>
+    <ol><li><b>Stratégie</b> : ta situation et quoi faire</li><li><b>Le mois</b> : ce qui rentre et ce qui sort</li><li><b>Virements</b> : à faire après le salaire</li><li><b>Libre</b> : ce que tu peux dépenser</li></ol>
+    <div class="guide-a"><button class="btn primary press" data-act="guide-ok">Compris</button><button class="link" data-act="ask" data-id="read">Plus d'explications</button></div></div></section>`;
+}
+const askBar = () => `<button class="card ask-bar press" data-act="ask">${jet('coucou', 40)}<span><b>Une question ?</b><span class="muted small">Demande à Jet, il connaît ton budget.</span></span>${ic('chev', 2.2)}</button>`;
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
 const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
 /** Plan du mois en virements : chaque ligne = un virement à faire, avec son détail si on le touche. */
@@ -2518,7 +2593,7 @@ const trId = (per, t) => `${iso(per.start)}_tr:${t.from.key}>${t.to.key}`;
 function chip(c, multi){
   if(c.key === RES.key) return `<span class="pa-c"><span class="avatar sm plan-ic res">${ic('jar', 2)}</span><span>Réserve</span></span>`;
   if(c.key === 'common') return `<span class="pa-c"><span class="avatar sm plan-ic">${ic('users', 2)}</span><span>Commun</span></span>`;
-  return `<span class="pa-c">${c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic('user', 2)}</span>`}<span>${c.pro ? 'Pro' : multi ? 'Privé' : 'Privé'}</span></span>`;
+  return `<span class="pa-c">${multi && c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.pro ? 'case' : 'user', 2)}</span>`}<span>${c.pro ? 'Pro' : 'Privé'}</span></span>`;
 }
 function planActionsHTML(P, off){
   const A = planActions(P, off), done = t => !!state.deposits[t.from.key !== RES.key && t.to.key === RES.key && P.cols.find(c => c.key === t.from.key)?.prov > 0.5 ? depId(P.per, t.from) : trId(P.per, t)];
@@ -2535,14 +2610,14 @@ function planActionsHTML(P, off){
       <b class="num in">${inn > 0.5 ? `+${eur(inn, 0)}` : '–'}</b><b class="num">${eur(c.toPay + c.late, 0)}</b><b class="num">${eur(c.toSet, 0)}</b></div>`; }).join('')}</div>`;
   return { html: `${base}<div class="pa-h"><span>Virements</span>${off === 0 && A.rows.length ? `<span class="muted small">${nDone}/${A.rows.length} faits</span>` : ''}</div>
     <div class="pa-list">${rows || '<p class="muted small">Aucun virement à faire ce mois-ci.</p>'}</div>
-    <div class="pa-h"><span>Libre à dépenser</span></div><div class="pa-frees">${free}</div>${warn}`, A };
+    <div class="pa-h"><span>Libre à dépenser</span>${askBtn('free')}</div><div class="pa-frees">${free}</div>${warn}`, A };
 }
 function planCard(){
   if(!state.lines.length) return '';
   const off = Math.max(-1, Math.min(3, state.planOff || 0)), P = planColumns(off), { month } = P;
   return `<section class="card hp">
     <div class="hp-top"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
-      <a href="#plan" class="hp-title"><h2>${MONTHS_CAP(month)}</h2><span class="muted small">Ton plan du mois</span></a>
+      <a href="#plan" class="hp-title"><h2>${MONTHS_CAP(month)}</h2><span class="muted small">Ton plan du mois</span></a>${askBtn(off === 0 ? 'transfer' : 'read')}
       <button class="mini press" data-act="plan-off" data-d="1" ${off >= 3 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
     ${planActionsHTML(P, off).html}
     <a class="link hp-more" href="#plan">Voir le détail ›</a>
@@ -3555,6 +3630,8 @@ document.addEventListener('click', async e => {
     case 'undo': { const f = undoFn; undoFn = null; $('#toast').classList.remove('on', 'act'); if(f) await f(); return; }
     case 'reserve-add': openReserveAdd(); return;
     case 'reserve-save': return saveReserveAdd();
+    case 'ask': openAsk(d.id); return;
+    case 'guide-ok': ls.set('bf.guide', true); render(); return;
     case 'lever-on': if(state.busy) return; state.busy = true; await applyLever(d.id, true); state.busy = false; return;
     case 'lever-off': if(state.busy) return; state.busy = true; await applyLever(d.id, false); state.busy = false; return;
     case 'lever-no': { const no = ls.get('bf.nolever', []) || []; if(!no.includes(d.id)) no.push(d.id); ls.set('bf.nolever', no); toast('Levier écarté : voici une autre piste'); render(); return; }
