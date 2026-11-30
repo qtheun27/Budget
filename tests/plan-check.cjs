@@ -1,0 +1,37 @@
+// Vérifications automatiques du plan du mois : les totaux doivent toujours se recouper.
+// Usage : servir le dossier (python3 -m http.server 8766), puis : node tests/plan-check.cjs chemin/vers/foyer.json
+const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+(async()=>{ const b=await chromium.launch(); const p=await b.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+ await p.route(/gstatic\.com/, r=>r.abort()); await p.goto('http://localhost:8766/index.html'); await p.waitForSelector('#main'); await p.waitForTimeout(800);
+ const res = await p.evaluate((D)=>{ F = F || { S:null }; state.hid='audit'; state.user={uid:D.household.members[0]}; state.meta={...state.meta, ...D.household}; state.payments={}; state.deposits={};
+  const fails=[], ok={n:0}, base=D.lines;
+  const reset=()=>{ yearCache.k=''; modeCache.k=''; serreCache.k=''; };
+  const chk=(c,msg)=>{ ok.n++; if(!c) fails.push(msg); };
+  const run=(label, lines, start)=>{ state.lines=lines; state.meta.start=start; reset();
+    for(let off=0; off<=3; off++){ const MP=monthPlan(off), T=moisTotals(MP,'tout'), F=sum(MP.free,f=>f.free), tag=`${label} · ${MP.MI.key} · mois+${off}`;
+      chk(Math.abs(T.inc-T.pay-T.side-T.rest)<1, `${tag} : rentrées − à payer − de côté ≠ reste`);
+      chk(Math.abs(T.rest-F)<2, `${tag} : reste ${Math.round(T.rest)} ≠ libre des personnes ${Math.round(F)}`);
+      chk(Math.abs(sum(MP.accounts,a=>a.rest)-F)<2, `${tag} : somme des restes par compte ≠ libre`);
+      MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
+      MP.free.forEach(f=>chk(f.free>=-0.5 && isFinite(f.free), `${tag} : libre négatif ou invalide`));
+      MP.transfers.forEach(t=>chk(t.a>=1 && isFinite(t.a), `${tag} : virement invalide ${t.a}`));
+      if(off===0){ const j=jetLine(MP), want=eur(Math.max(0,Math.round(T.rest)),0); chk(MP.warn.length || j.includes(want), `${tag} : Jet annonce un autre reste que ${want}`); }
+      // mois suivant cohérent : ce qui est gardé se retrouve dans la réserve
+    }
+  };
+  run('sans rien', base, null);
+  run('épargne 1300', base, {sav:1300,debt:0});
+  run('épargne 20000', base, {sav:20000,debt:0});
+  run('dette 2000', base, {sav:0,debt:2000});
+  run('dette d\'une personne 800', base, {sav:0,debt:800,who:D.household.members[0]});
+  // garder chaque ligne : le reste baisse exactement de son montant mensuel (quand il n'y a pas d'alerte)
+  state.lines=base; state.meta.start=null; reset(); const MP0=monthPlan(0);
+  if(MP0.MI.key==='serre'){ const r0=moisTotals(MP0,'tout').rest;
+    keepable().filter(l=>!keepsInSerre(l)).forEach(l=>{ const lines=base.map(x=>x.id===l.id?{...x,keep:true}:x); state.lines=lines; reset(); const MP=monthPlan(0), r1=moisTotals(MP,'tout').rest;
+      const m = isProvision(l) ? yearlyRaw(l)/12 : yearlyRaw(l)/12; run('garde '+l.label, lines, null);
+      chk(MP.warn.length || Math.abs((r0-r1)-m) < 2, `garder « ${l.label} » (${Math.round(m)} €/mois) change le reste de ${Math.round(r0-r1)} €`); });
+  }
+  return { n: ok.n, fails };
+ }, D);
+ console.log(`${res.n} vérifications, ${res.fails.length} échec(s)`); res.fails.slice(0,25).forEach(f=>console.log(' ✗ '+f)); if(errs.length) console.log(errs);
+ await b.close(); process.exit(res.fails.length?1:0); })();
