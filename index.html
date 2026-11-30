@@ -1204,7 +1204,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796068673' || 0;
+const BUILD = +'1796068942' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1490,7 +1490,7 @@ const Store = {
   saveBalance(key, b){ state.meta.balances = { ...(state.meta.balances || {}), [key]: b }; render();
     if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { ['balances.' + key]: b }));
     ls.set('bf.meta', state.meta); return true; },
-  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; if(typeof b.flex !== 'boolean') delete b.flex; if(typeof b.keep !== 'boolean') delete b.keep; if(!b.pause || !b.pause.until || !(b.pause.until > iso(today0()))) delete b.pause; b.updatedAt = Date.now(); return b; },
+  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; if(typeof b.flex !== 'boolean') delete b.flex; if(typeof b.keep !== 'boolean') delete b.keep; if(typeof b.env !== 'boolean') delete b.env; if(!b.pause || !b.pause.until || !(b.pause.until > iso(today0()))) delete b.pause; b.updatedAt = Date.now(); return b; },
 
   /* --- local (secours) --- */
   startLocal(){
@@ -2384,7 +2384,7 @@ function planColumns(off = 0){
       const f = c.f(l) * pauseF(l, per.start); if(!(f > 0)) return;
       const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
       if(l.kind === 'income'){ const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
-      if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }
+      if(l.cat === 'epargne' || isEnv(l)){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }
       if(!isProvision(l)){ const a = inP() * f; if(a) r.cur.push({ l, a }); return; }
       const dates = occurrences(l, ms, me) || [], amount = (+l.amount || 0) * f, rythme = yearlyRaw(l) / 12 * f;
       r.prov.push({ l, a: rythme, f });
@@ -2651,7 +2651,10 @@ const MODES = {
 const startPoint = () => { const s = state.meta.start || {}; return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0), who: people().includes(s.who) ? s.who : null }; };
 const keepsInSerre = l => l.keep === true || (l.keep !== false && l.cat === 'epargne' && lineHas(l, ['pension']));
 /** Envie : dépense souple (loisirs, vacances, cadeaux…), mensuelle ou à échéance. À zéro en mode Serré, sauf si on la garde. */
-const isEnvie = l => l.kind === 'expense' && l.cat !== 'epargne' && isFlex(l);
+/** Mis de côté : une dépense mensuelle qui est en réalité de l'argent réservé pour plus tard (vacances, anniversaires…). Va dans « De côté ». */
+const ENV_KW = ['vacance', 'anniversair', 'cadeau', 'noel', 'voyage'];
+const isEnv = l => l.kind === 'expense' && l.cat !== 'epargne' && !isProvision(l) && (typeof l.env === 'boolean' ? l.env : (isFlex(l) && ENV_KW.some(k => norm(l.label).includes(k))));
+const isEnvie = l => l.kind === 'expense' && l.cat !== 'epargne' && (isFlex(l) || isEnv(l));
 const canKeep = l => l.kind === 'expense' && (l.cat === 'epargne' || isEnvie(l));
 let modeCache = { k:'', v:null };
 /** Résultat d'un mois en mode Serré, par compte : on paie ce qui tombe, sans lissage. */
@@ -2772,9 +2775,9 @@ function monthPlan(off = 0){
 function budgetGroups(lines, anim, P_){
   const serre = modeInfo().key === 'serre';
   const G = [
-    ['Charges du mois', 'Ce qui sort chaque mois', l => l.cat !== 'epargne' && !isProvision(l) && !isFlex(l)],
-    ['Factures à date', 'Obligatoires : elles tombent quoi qu\'il arrive', l => l.cat !== 'epargne' && isProvision(l) && !isFlex(l)],
-    ['Envies et enveloppes', serre ? 'À zéro en mode Serré, payées avec le reste au besoin' : 'Loisirs, vacances, cadeaux… : on dépense ce qui est prévu', l => isEnvie(l)],
+    ['Charges du mois', 'Ce qui sort chaque mois', l => l.cat !== 'epargne' && !isProvision(l) && !isEnvie(l)],
+    ['Factures à date', 'Obligatoires : elles tombent quoi qu\'il arrive', l => l.cat !== 'epargne' && isProvision(l) && !isEnvie(l)],
+    ['Envies et mis de côté', serre ? 'À zéro en mode Serré, sauf ce que vous gardez' : 'Loisirs, sorties, et l\'argent réservé pour les vacances ou les cadeaux', l => isEnvie(l)],
     ['Épargne', serre ? 'À zéro en mode Serré, sauf celles que vous gardez' : 'Ce que vous mettez de côté pour vous', l => l.cat === 'epargne']
   ];
   const tag = l => { const end = endDate(l);
@@ -2817,7 +2820,7 @@ const keepable = () => state.lines.filter(l => isActive(l) && canKeep(l)).sort((
 function openKeepSheet(){
   const L = keepable(), rest = Math.round(moisTotals(monthPlan(0), 'tout').rest), multi = people().length >= 2;
   const row = l => { const on = keepsInSerre(l), auto = on && l.keep !== true && l.cat === 'epargne';
-    return `<div class="ks-r"><span class="ks-t"><b>${esc(l.label)}</b><span class="muted small">${l.cat === 'epargne' ? 'Épargne' : 'Envie'} · ${eur(yearlyRaw(l) / 12 * shareOf(l), 0)}/mois${multi ? ` · ${whoOf(l) ? esc(firstName(whoOf(l))) : 'commun'}` : ''}${auto ? ' · gardée d\'office (avantage fiscal)' : ''}</span></span>
+    return `<div class="ks-r"><span class="ks-t"><b>${esc(l.label)}</b><span class="muted small">${l.cat === 'epargne' ? 'Épargne' : isEnv(l) ? 'Mis de côté' : 'Envie'} · ${eur(yearlyRaw(l) / 12 * shareOf(l), 0)}/mois${multi ? ` · ${whoOf(l) ? esc(firstName(whoOf(l))) : 'commun'}` : ''}${auto ? ' · gardée d\'office (avantage fiscal)' : ''}</span></span>
       <label class="switch"><input type="checkbox" data-keep="${esc(l.id)}" ${on ? 'checked' : ''} aria-label="Garder ${esc(l.label)}"><span></span></label></div>`; };
   jetPanelRaw(`<h2 class="jet-title">Ce qu'on garde en mode Serré</h2>
     <p class="jet-text">En mode Serré, l'épargne et les envies passent à zéro pour garder de quoi vivre. Coche ce que vous voulez garder quand même.</p>
@@ -2828,10 +2831,11 @@ function openKeepSheet(){
 /** Explication du mode (au toucher de la pastille). */
 function openModeInfo(){
   const MP = monthPlan(Math.max(0, state.planOff || 0)), MI = MP.MI;
-  const why = MI.key === 'serre' ? "Même en lissant toute l'année, un mois manquerait d'argent. Alors on paie ce qui tombe, on prépare seulement les 3 prochains mois, et l'épargne et les envies passent à zéro, sauf ce que vous gardez."
+  const how = "Alors on paie ce qui tombe, on prépare seulement les 3 prochains mois, et l'épargne, les envies et le mis de côté passent à zéro, sauf ce que vous gardez.";
+  const why = MI.key === 'serre' ? (MI.year < -0.5 ? `Sur les 12 prochains mois, vous dépensez ${eur(-MI.year, 0)} de plus que vous ne gagnez (tout lissé). ${how}` : `Sur l'année ça tient, mais un mois manquerait d'argent : il faudrait ${eur(MI.eff, 0)} de plus au pire moment. ${how}`)
     : MI.key === 'respire' ? `Il reste environ ${eur(MI.ord, 0)} de marge par mois et votre coussin de sécurité est couvert : on peut faire travailler une partie de cet argent.`
     : "Toute l'année est lissée : chaque facture a sa provision mensuelle, et la réserve paie les grosses factures le jour où elles tombent.";
-  const goal = MI.key === 'serre' ? `<div class="mi-goal">${ic('star', 2)}<span><b>Objectif Équilibré</b> : ${MI.exit ? `prévu en ${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas encore en vue'}${MI.eff > 0.5 ? `, ou dès ${eur(MI.eff, 0)} d'épargne` : ''}.${MI.ends[0] ? ` ${esc(MI.ends[0].label)} se termine en ${MONTHS_L[+MI.ends[0].end.slice(5, 7) - 1]} ${MI.ends[0].end.slice(0, 4)} (+${eur(yearlyRaw(MI.ends[0]) / 12, 0)}/mois).` : ''}</span></div>` : '';
+  const goal = MI.key === 'serre' ? `<div class="mi-goal">${ic('star', 2)}<span><b>Objectif Équilibré</b> : ${MI.exit ? `prévu en ${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas encore en vue'}${(() => { const parts = [MI.eff > 0.5 ? `${eur(MI.eff, 0)} d'épargne disponible` : '', MI.year < -0.5 ? `${eur(Math.ceil(-MI.year / 12), 0)} de dépenses en moins par mois` : ''].filter(Boolean); return parts.length ? `. Plus tôt avec ${parts.join(' et ')}` : ''; })()}.${MI.ends[0] ? ` ${esc(MI.ends[0].label)} se termine en ${MONTHS_L[+MI.ends[0].end.slice(5, 7) - 1]} ${MI.ends[0].end.slice(0, 4)} (+${eur(yearlyRaw(MI.ends[0]) / 12, 0)}/mois).` : ''}</span></div>` : '';
   jetPanelRaw(`${jet(MI.key === 'serre' ? 'reflechit' : MI.key === 'respire' ? 'bravo' : 'coucou', 110, 'in')}
     <h2 class="jet-title">Mode ${MI.mode.label}</h2><p class="jet-text">${why}</p>${goal}
     <div class="mi-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Épargne et dettes</button></div>
@@ -3062,7 +3066,7 @@ function planActions(P, off){
   // 2. Réserve : provisions et épargne du mois, moins les factures irrégulières qu'elle paie ce mois-ci
   cols.forEach(c => {
     const bills = c.r.bills.filter(x => !x.paid && x.fromRes > 0.5);
-    const det = [...(c.prov > 0.5 ? [{ t:'Provisions du mois', a: c.prov }] : []), ...(c.save > 0.5 ? [{ t:'Épargne', a: c.save }] : []), ...(c.tax > 0.5 ? [{ t:'Impôt estimé', a: c.tax }] : []),
+    const det = [...(c.prov > 0.5 ? [{ t:'Provisions du mois', a: c.prov }] : []), ...(c.save > 0.5 ? [{ t: c.r.save.some(x => isEnv(x.l)) ? 'Épargne et mis de côté' : 'Épargne', a: c.save }] : []), ...(c.tax > 0.5 ? [{ t:'Impôt estimé', a: c.tax }] : []),
       ...bills.map(x => ({ t:`${x.l.label} (${x.d.getDate()} ${MONTHS[x.d.getMonth()]})`, a: -x.fromRes }))];
     add(c, RES, c.toSet - sum(bills, x => x.fromRes), c.uid, det);
   });
@@ -3853,10 +3857,13 @@ function sheetFlex(){
   if(sheet.kind !== 'expense'){ box.innerHTML = ''; return; }
   const prov = sheet.cat !== 'epargne', isProv = isProvision({ kind:'expense', freq: sheet.freq });
   const flex = prov && (sheet.flexSel ?? isFlex({ ...sheet, flex: sheet.flex }));
+  const env = prov && !isProv && (sheet.envSel ?? isEnv({ ...sheet, kind:'expense' }));
+  const kind3 = env ? 2 : flex ? 1 : 0;
   const keepable = sheet.cat === 'epargne' || flex, kept = typeof sheet.keep === 'boolean' ? sheet.keep : keepsInSerre({ ...sheet });
-  box.innerHTML = (prov ? `<span class="flabel">Type de dépense</span><div class="seg" role="group" aria-label="Type de dépense"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${flex?100:0}%)"></span>
-    <button data-flex="0" aria-pressed="${!flex}">Obligatoire</button><button data-flex="1" aria-pressed="${flex}">Envie</button></div>
-    <p class="hint">${flex ? (isProv ? "Une enveloppe : tu mets de côté et tu dépenses ce qu'elle contient. En mode Serré, elle passe à zéro sauf si tu la gardes." : "Une envie (loisirs, sorties, vacances…) : en mode Serré, elle passe à zéro sauf si tu la gardes.") : isProv ? "Une facture à date fixe : si la provision ne suffit pas, l'appli te prévient." : "Une charge qu'on doit payer chaque mois, quoi qu'il arrive."}</p>` : '')
+  box.innerHTML = (prov ? `<span class="flabel">Type de dépense</span>${isProv ? `<div class="seg" role="group" aria-label="Type de dépense"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${flex?100:0}%)"></span>
+    <button data-flex="0" aria-pressed="${!flex}">Obligatoire</button><button data-flex="1" aria-pressed="${flex}">Envie</button></div>` : `<div class="seg" role="group" aria-label="Type de dépense"><span class="seg-ind" style="width:calc((100% - 4px)/3);transform:translateX(${kind3 * 100}%)"></span>
+    <button data-flex="0" aria-pressed="${kind3 === 0}">Obligatoire</button><button data-flex="1" aria-pressed="${kind3 === 1}">Envie</button><button data-flex="2" aria-pressed="${kind3 === 2}">Mis de côté</button></div>`}
+    <p class="hint">${env ? "De l'argent mis de côté chaque mois pour plus tard (vacances, anniversaires…) : il va dans « De côté ». En mode Serré, il passe à zéro sauf si tu le gardes." : flex ? (isProv ? "Une enveloppe : tu mets de côté et tu dépenses ce qu'elle contient. En mode Serré, elle passe à zéro sauf si tu la gardes." : "Une envie (loisirs, sorties, vacances…) : en mode Serré, elle passe à zéro sauf si tu la gardes.") : isProv ? "Une facture à date fixe : si la provision ne suffit pas, l'appli te prévient." : "Une charge qu'on doit payer chaque mois, quoi qu'il arrive."}</p>` : '')
     + (keepable ? `<div class="field" style="margin-top:${prov ? 10 : 0}px"><div class="frow"><span>Garder même en mode Serré</span><span class="muted small" style="flex:1;min-width:0">Sinon, à zéro quand le budget est serré</span><label class="switch"><input type="checkbox" id="f-keep" ${kept ? 'checked' : ''} aria-label="Garder même en mode Serré"><span></span></label></div></div>` : '');
   $('#f-keep')?.addEventListener('change', e => { sheet.keep = e.target.checked; });
 }
@@ -4015,6 +4022,7 @@ async function saveSheet(){
   if(parts) line.parts = parts;
   if(s.pause) line.pause = s.pause;
   if(typeof s.keep === 'boolean' && s.kind === 'expense') line.keep = s.keep;
+  if(typeof s.envSel === 'boolean' && s.kind === 'expense' && !isProvision(line)) line.env = s.envSel; else if(typeof s.env === 'boolean' && s.envSel === undefined) line.env = s.env;
   if(s.example) line.example = true;
   const isNew = s.isNew; closeSheet();
   if(await Store.save(line)) toast(isNew ? 'Ligne ajoutée' : 'Modifications enregistrées');
@@ -4044,7 +4052,7 @@ document.addEventListener('click', async e => {
   if(d.period) return setPeriod(d.period);
   if(d.scope){ state.scope = d.scope; ls.set('bf.scope', d.scope); if(state.route==='accueil' && t.classList.contains('link')) window.scrollTo({top:0, behavior:'smooth'}); return render(); }
   if(d.nature && sheet){ setNature(d.nature); return; }
-  if(d.flex !== undefined && sheet && d.flex !== '' && (d.flex === '0' || d.flex === '1')){ sheet.flexSel = d.flex === '1'; sheetFlex(); return; }
+  if(d.flex !== undefined && sheet && d.flex !== '' && ['0', '1', '2'].includes(d.flex)){ sheet.flexSel = d.flex !== '0'; sheet.envSel = d.flex === '2'; sheetFlex(); return; }
   if(d.payer && sheet){ sheet.payer = d.payer === 'perso' ? 'perso' : ''; sheetNature(); return; }
   if(d.fwho !== undefined && sheet){ sheet.who = d.fwho; sheetWho(); return; }
   if(d.who){ state.who = d.who; ls.set('bf.who', d.who); return render(); }
