@@ -272,7 +272,8 @@ service cloud.firestore {
       allow delete: if false;
     }
     function validConfig(c) {
-      return c.keys().hasOnly(['banner', 'signups', 'reminders', 'minBuild', 'updatedAt', 'updatedBy'])
+      return c.keys().hasOnly(['banner', 'signups', 'reminders', 'minBuild', 'aiModel', 'updatedAt', 'updatedBy'])
+        && (!('aiModel' in c) || c.aiModel in ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'])
         && (!('banner' in c) || (c.banner is map && c.banner.keys().hasOnly(['on', 'text', 'tone', 'id'])
             && c.banner.on is bool && c.banner.text is string && c.banner.text.size() <= 280
             && c.banner.tone in ['info', 'warn'] && c.banner.id is string && c.banner.id.size() <= 20))

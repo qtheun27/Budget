@@ -3,7 +3,9 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 
-export const MODEL = 'claude-opus-5-5';
+export const MODEL = 'claude-opus-5-5';   // modèle par défaut
+// Modèles que l'administrateur peut choisir dans la console (config/app.aiModel).
+export const MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'];
 export const DAILY_LIMIT = 20;          // questions par personne et par jour
 const MAX_CONTEXT = 12000;              // caractères de résumé du budget
 const MAX_QUESTION = 600;
@@ -42,7 +44,8 @@ Règles :
 let client = null;
 
 /** Réponse de Jet. history : [{ q, a }] des échanges précédents. */
-export async function askJet({ apiKey, question, context, history = [] }){
+export async function askJet({ apiKey, question, context, history = [], model = MODEL }){
+  if(!MODELS.includes(model)) model = MODEL;
   client = client || new Anthropic({ apiKey });
   const msgs = [];
   history.slice(-MAX_TURNS).forEach(h => {
@@ -51,11 +54,12 @@ export async function askJet({ apiKey, question, context, history = [] }){
     }
   });
   msgs.push({ role: 'user', content: question.slice(0, MAX_QUESTION) });
+  // Haiku n'a pas de repli côté serveur en cas de refus : on n'envoie le paramètre qu'aux autres modèles.
+  const fb = model === 'claude-haiku-5-5' ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
   const res = await client.beta.messages.create({
-    model: MODEL,
+    model,
     max_tokens: 2000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    ...fb,
     output_config: { effort: 'low' },
     system: [
       { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
@@ -65,7 +69,7 @@ export async function askJet({ apiKey, question, context, history = [] }){
   });
   if(res.stop_reason === 'refusal') return { text: "Je ne peux pas répondre à cette question-là. Pose-moi plutôt une question sur ton budget ou sur l'appli.", refused: true };
   const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
-  return { text: text || "Je n'ai pas de réponse claire. Peux-tu reformuler ?", usage: res.usage };
+  return { text: text || "Je n'ai pas de réponse claire. Peux-tu reformuler ?", usage: res.usage, model: res.model };
 }
 
 export { Anthropic };

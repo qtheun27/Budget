@@ -428,6 +428,11 @@ button.row:hover{background:var(--fill2)}
 .b-ov-c{display:flex;flex-direction:column;gap:6px}.b-ov-r{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:10px;font-size:13.5px}
 .b-ov-r>span{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.b-ov-r .tile{width:24px;height:24px;flex:none}
 .b-ov-r i{display:block;height:8px;border-radius:4px;background:var(--fill)}.b-ov-r em{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.ai-models{display:flex;flex-direction:column;gap:8px}.ai-m{display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:14px;border:1.5px solid var(--sep);background:var(--card);color:var(--fg)}
+.ai-m>span:first-child{flex:1;display:flex;flex-direction:column}.ai-m.on{border-color:var(--accent);background:rgba(10,102,255,.06)}.ai-c{font-weight:700;color:var(--fg2)}
+.m-dg{border-top:.5px solid var(--sep)}.m-dg:first-of-type{border-top:0}.m-dg summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-weight:600;font-size:14.5px}.m-dg summary::-webkit-details-marker{display:none}
+.m-dg summary span{flex:1;min-width:0}.m-dg summary svg{width:13px;height:13px;color:var(--fg2);transition:transform .2s}.m-dg[open] summary svg{transform:rotate(90deg)}
+.m-dl{display:flex;flex-direction:column;gap:7px;padding:0 0 10px 2px}.m-det-r span small{display:block;font-size:12px;color:var(--fg2);opacity:.85}
 .pa-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:15px;margin:14px 2px 8px}
 .pa-list{display:flex;flex-direction:column;gap:6px}
 .pa-row{display:flex;align-items:flex-start;gap:8px;background:var(--bg);border-radius:14px;padding:8px 8px 8px 10px;transition:opacity .2s}
@@ -2822,6 +2827,7 @@ function openSD(){
     <button class="btn primary block press" data-act="start-save">Enregistrer</button>`);
 }
 /* ================= Mon mois ================= */
+const sgn = v => `${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}`;
 const accLabel = (c, multi) => c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)}${c.pro ? ' pro' : ''}` : (c.pro ? 'Pro' : 'Privé');
 const accChip = (c, multi) => c.key === RES.key ? `<span class="avatar sm mc-ic res">${ic('jar', 2)}</span>` : c.key === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span>` : (multi && c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm mc-ic">${ic(c.pro ? 'case' : 'user', 2)}</span>`);
 const trDone = (MP, t) => { const c = MP.P.cols.find(x => x.key === t.from.key); return !!state.deposits[MP.MI.key !== 'serre' && t.to.key === RES.key && c && c.prov > 0.5 ? depId(MP.P.per, c) : trId(MP.P.per, t)]; };
@@ -2832,24 +2838,37 @@ function moisTotals(MP, scope){
   const pay = sum(A, a => a.pay) - sum(internal, t => t.a), side = sum(A, a => a.side) - 0;
   return { inc, pay, side, rest: inc - pay - side };
 }
+/** Détail d'un des 4 chiffres : des groupes (par compte ou par nature), chacun avec ses lignes exactes. */
 function moisDetail(MP, scope, k){
-  const multi = people().length >= 2, A = MP.accounts, rows = [];
+  const multi = people().length >= 2, A = MP.accounts, serre = MP.MI.key === 'serre', G = [];
+  const dd = d => d ? `${d.getDate()} ${MONTHS[d.getMonth()]}` : '';
+  const grp = (t, items, v) => { items = items.filter(x => Math.abs(x.v) >= 0.5); if(items.length || Math.abs(v || 0) >= 0.5) G.push({ t, v: v ?? sum(items, x => x.v), items }); };
+  const it = (t, v, s) => ({ t, v, s });
+  const incItems = c => c.r.inc.slice().sort((x, y) => y.a - x.a).map(x => it(x.l.label, x.a, x.l.freq === 'monthly' ? '' : FREQ[x.l.freq]?.label.toLowerCase()));
+  const payItems = a => { const c = a.c, out = c.r.cur.slice().sort((x, y) => y.a - x.a).map(x => it(x.l.label, x.a, x.l.variable ? 'montant estimé' : ''));
+    if(serre) c.r.bills.filter(x => !x.flex && !x.paid).forEach(x => out.push(it(x.l.label, x.a, `facture du ${dd(x.d)}`)));
+    else { c.r.late.forEach(x => out.push(it(x.l.label, x.a, `provision pas prête · ${dd(x.d)}`))); c.r.bills.filter(x => !x.paid && x.fromRes > 0.5).forEach(x => out.push(it(x.l.label, x.fromRes, `${dd(x.d)} · payée avec la réserve`))); }
+    if(a.debt > 0.5) out.push(it('Découvert ou carte de crédit', a.debt, 'à rembourser d\'abord'));
+    return out; };
+  const outTr = c => MP.transfers.filter(t => t.from.key === c.key && t.to.key !== RES.key).map(t => it(`Virement vers ${accLabel(t.to, multi)}`, t.a, t.det.map(x => x.t).join(', ')));
+  const inTr = c => MP.transfers.filter(t => t.to.key === c.key).map(t => it(`Virement de ${t.from.key === RES.key ? 'la réserve' : accLabel(t.from, multi)}`, t.a, t.det.map(x => x.t).join(', ')));
+  const sideOf = a => [ ...MP.transfers.filter(t => t.from.key === a.key && t.to.key === RES.key).flatMap(t => t.det.map(x => it(x.t, x.a, 'vers la réserve'))),
+    ...(a.kept || []).map(x => it(x.l.label, x.a, 'gardée même en Serré')), ...(!serre ? [] : []) ];
   if(scope === 'tout'){
-    if(k === 'inc'){ A.filter(a => a.c.inc > 0.5).forEach(a => rows.push([a.name, a.c.inc])); MP.transfers.filter(t => t.from.key === RES.key).forEach(t => rows.push([`Repris de la réserve · ${accLabel(t.to, multi)}`, t.a])); }
-    if(k === 'pay'){ A.forEach(a => { const own = a.pay - sum(MP.transfers.filter(t => t.from.key === a.key && t.to.key !== RES.key), t => t.a); if(own > 0.5) rows.push([a.name, own]); }); }
-    if(k === 'side'){ MP.transfers.filter(t => t.to.key === RES.key).forEach(t => rows.push([`${accLabel(t.from, multi)} · ${t.det.filter(x => x.a > 0).map(x => x.t).join(', ') || 'réserve'}`, t.a])); A.forEach(a => (a.kept || []).forEach(x => rows.push([`${x.l.label} (gardée)`, x.a]))); }
-    if(k === 'rest') MP.free.forEach(f => rows.push([f.uid ? firstName(f.uid) : 'Libre', f.free]));
-    return rows;
+    if(k === 'inc'){ A.forEach(a => grp(a.name, incItems(a.c))); grp('Repris de la réserve', MP.transfers.filter(t => t.from.key === RES.key).map(t => it(accLabel(t.to, multi), t.a, t.det.map(x => x.t).join(', ')))); }
+    if(k === 'pay') A.forEach(a => grp(a.name, payItems(a)));
+    if(k === 'side') A.forEach(a => grp(a.name, sideOf(a)));
+    if(k === 'rest'){ const T = moisTotals(MP, 'tout');
+      grp('Comment on arrive au reste', [it('Rentrées', T.inc), it('À payer', -T.pay), it('De côté', -T.side)], T.rest);
+      grp('Pour chacun', MP.free.map(f => it(f.uid ? firstName(f.uid) : 'Libre', f.free, multi ? 'partagé selon la règle du pot commun' : '')), sum(MP.free, f => f.free)); }
+    return G;
   }
-  const a = A.find(x => x.key === scope); if(!a) return rows; const c = a.c;
-  if(k === 'inc'){ if(c.inc > 0.5) rows.push(['Revenus du mois', c.inc]); MP.transfers.filter(t => t.to.key === c.key).forEach(t => rows.push([`Virement de ${t.from.key === RES.key ? 'la réserve' : accLabel(t.from, multi)}`, t.a])); }
-  if(k === 'pay'){ c.r.cur.slice().sort((x, y) => y.a - x.a).slice(0, 6).forEach(x => rows.push([x.l.label, x.a])); const rest = c.cur - sum(c.r.cur.slice().sort((x, y) => y.a - x.a).slice(0, 6), x => x.a); if(rest > 0.5) rows.push(['Autres charges', rest]);
-    c.r.bills.filter(x => !x.flex && !x.paid).forEach(x => rows.push([`${x.l.label} (${x.d.getDate()} ${MONTHS[x.d.getMonth()]})`, x.a]));
-    if(a.debt > 0.5) rows.push(['Découvert ou carte de crédit', a.debt]);
-    MP.transfers.filter(t => t.from.key === c.key && t.to.key !== RES.key).forEach(t => rows.push([`Virement vers ${accLabel(t.to, multi)}`, t.a])); }
-  if(k === 'side'){ MP.transfers.filter(t => t.from.key === c.key && t.to.key === RES.key).forEach(t => t.det.forEach(x => rows.push([x.t, x.a]))); (a.kept || []).forEach(x => rows.push([`${x.l.label} (gardée)`, x.a])); }
-  if(k === 'rest') rows.push([c.pro ? 'Résultat' : 'Libre', a.rest]);
-  return rows;
+  const a = A.find(x => x.key === scope); if(!a) return G; const c = a.c;
+  if(k === 'inc'){ grp('Revenus', incItems(c)); grp('Virements reçus', inTr(c)); }
+  if(k === 'pay'){ grp(serre ? 'Charges et factures du mois' : 'Charges du mois', payItems(a)); grp('Virements envoyés', outTr(c)); }
+  if(k === 'side') grp('Mis de côté', sideOf(a));
+  if(k === 'rest') grp('Comment on arrive au reste', [it('Rentrées', a.inc), it('À payer', -a.pay), it('De côté', -a.side)], a.rest);
+  return G;
 }
 function jetLine(MP){
   const MI = MP.MI, mo = MONTHS_CAP(MP.P.month), T = moisTotals(MP, 'tout');
@@ -2923,7 +2942,8 @@ function viewMois(){
     <section class="card m-sum">
       <div class="m-bar"><i style="width:${pct(T.pay)}%" class="p"></i><i style="width:${pct(T.side)}%" class="s"></i><i style="width:${pct(T.rest)}%" class="r"></i></div>
       <div class="m-tiles">${tiles.map(([k, l, h, v]) => `<button class="m-tile press t-${k}${tile === k ? ' on' : ''}" data-act="mtile" data-k="${k}" aria-expanded="${tile === k}"><span class="m-tl"><i></i>${l}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></button>`).join('')}</div>
-      ${tile ? `<div class="m-det"><div class="m-det-h"><b>${{ inc:'Rentrées', pay:'À payer', side:'De côté', rest:'Reste' }[tile]}</b><button class="link small" data-act="mtile" data-k="${tile}">Fermer</button></div>${det.length ? det.map(([t, v]) => `<div class="m-det-r"><span>${esc(t)}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></div>`).join('') : '<p class="muted small" style="margin:0">Rien ce mois-ci.</p>'}</div>` : ''}
+      ${tile ? `<div class="m-det"><div class="m-det-h"><b>${{ inc:'Rentrées', pay:'À payer', side:'De côté', rest:'Reste' }[tile]}</b><button class="link small" data-act="mtile" data-k="${tile}">Fermer</button></div>${det.length ? det.map(g => `<details class="m-dg"${det.length === 1 || tile === 'rest' ? ' open' : ''}><summary><span>${esc(g.t)}</span><b class="num">${sgn(g.v)}</b>${ic('chev', 2.2)}</summary>
+        <div class="m-dl">${g.items.map(x => `<div class="m-det-r"><span>${esc(x.t)}${x.s ? `<small>${esc(x.s)}</small>` : ''}</span><b class="num">${sgn(x.v)}</b></div>`).join('')}</div></details>`).join('') : '<p class="muted small" style="margin:0">Rien ce mois-ci.</p>'}</div>` : ''}
       ${showStart ? `<button class="m-sd press" data-act="sd-open"><span>Épargne et dettes</span><span class="muted">${sdTxt} ›</span></button>` : ''}
     </section>
     ${respireCard(MP)}
@@ -3087,7 +3107,7 @@ function viewPlan(){
   const off = Math.max(-1, Math.min(3, state.planOff || 0)), MP = monthPlan(Math.max(0, off)), per = MP.P.per, multi = people().length >= 2;
   const D = per.D, auto = !(+ls.get('bf.payday', 0));
   const blk = (a, k, label) => { const rows = moisDetail(MP, a.key, k), v = { inc:a.inc, pay:a.pay, side:a.side, rest:a.rest }[k];
-    return `<details class="pl-row"${k === 'rest' ? '' : ''}><summary><span class="pl-sign ${k === 'inc' ? 'in' : 'out'}">${k === 'inc' ? '+' : k === 'rest' ? '=' : '−'}</span><span class="grow">${label}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b>${rows.length ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${rows.length ? `<div class="pl-items">${rows.map(([t, x]) => `<div class="pl-i"><span>${esc(t)}</span><b class="num">${x < -0.5 ? '−' : ''}${eur(Math.abs(x))}</b></div>`).join('')}</div>` : ''}</details>`; };
+    return `<details class="pl-row"${k === 'rest' ? '' : ''}><summary><span class="pl-sign ${k === 'inc' ? 'in' : 'out'}">${k === 'inc' ? '+' : k === 'rest' ? '=' : '−'}</span><span class="grow">${label}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b>${rows.length ? `<span class="chev">${ic('chev')}</span>` : ''}</summary>${rows.length ? `<div class="pl-items">${rows.map(g => `${rows.length > 1 ? `<div class="pl-sub">${esc(g.t)}</div>` : ''}${g.items.map(x => `<div class="pl-i"><span>${esc(x.t)}${x.s ? ` · <small class="muted">${esc(x.s)}</small>` : ''}</span><b class="num">${x.v < -0.5 ? '−' : ''}${eur(Math.abs(x.v))}</b></div>`).join('')}`).join('')}</div>` : ''}</details>`; };
   return `${header(per.calendar ? `${MP.P.year}` : periodText(per), `${MONTHS_CAP(MP.P.month)} : détail`, false)}<div class="stack plan">
     <div class="plan-nav"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
       <span>Mode ${MP.MI.mode.label}${off !== 0 ? ` · <button class="link" data-act="plan-off" data-d="${-off}">revenir à aujourd'hui</button>` : ''}</span>
@@ -3690,6 +3710,12 @@ async function loadAdmin(){
   if(state.route==='admin') render();
 }
 const fmtWhen = d => d ? d.toLocaleDateString('fr-BE',{day:'numeric',month:'long',year:'numeric'}) + ', ' + d.toLocaleTimeString('fr-BE',{hour:'2-digit',minute:'2-digit'}) : '—';
+const AI_MODELS = [
+  { id:'claude-opus-5-5', name:'Claude Opus 5.5', sub:'Recommandé : très bon conseil, rapide', cost:'≈ 2 c' },
+  { id:'claude-sonnet-5-5', name:'Claude Sonnet 5.5', sub:'Bon équilibre, moins cher', cost:'≈ 1 c' },
+  { id:'claude-haiku-5-5', name:'Claude Haiku 5.5', sub:'Le plus rapide et économique, réponses plus simples', cost:'≈ 0,1 c' },
+  { id:'claude-fable-5-2', name:'Claude Fable 5.2', sub:'Le plus capable, plus lent et plus cher', cost:'≈ 5 c' }
+];
 function viewAdmin(){
   const A = state.admin || {}, d = A.data, c = state.config || {}, b = c.banner || {};
   const msg = state.adminMsg ?? (b.text || ''), tone = state.adminTone || b.tone || 'info';
@@ -3725,6 +3751,9 @@ function viewAdmin(){
         <span class="muted small num" id="x-count">${msg.length}/280</span></div>
       <div class="btns" style="margin-top:12px"><button class="btn primary press" data-act="banner-publish">${b.on && b.text ? 'Mettre à jour' : 'Publier'}</button>${b.on && b.text ? '<button class="btn gray press" data-act="banner-off">Retirer</button>' : ''}</div>
       <p class="muted small" style="margin:10px 0 0">Affiché en haut de l'appli pour tous les comptes. Chacun peut le masquer ; un nouveau message réapparaît.</p></section>
+    <section class="card"><div class="card-h"><h2>Jet (IA)</h2></div>
+      <div class="ai-models">${AI_MODELS.map(m => { const on = (c.aiModel || AI_MODELS[0].id) === m.id; return `<button class="ai-m press${on ? ' on' : ''}" data-act="ai-model" data-m="${m.id}" aria-pressed="${on}"><span><b>${m.name}</b><span class="muted small">${m.sub}</span></span><span class="ai-c num">${m.cost}</span></button>`; }).join('')}</div>
+      <p class="muted small" style="margin:10px 0 0">Prix indicatif par question (résumé du budget compris). Le changement s'applique en moins d'une minute, sans mise à jour de l'appli.</p></section>
     <section class="card"><div class="card-h"><h2>Mises à jour</h2></div>
       <div class="setrow" style="padding-top:0"><div class="grow"><div class="t">Version de cet appareil</div><div class="s">${BUILD ? fmtWhen(new Date(BUILD*1000)) : 'Aperçu'}</div></div></div>
       <button class="btn tint press" data-act="admin-push-build" ${!BUILD || pushed ? 'disabled' : ''}>${pushed ? 'Tous les appareils sont invités à cette version' : 'Proposer cette version à tous les appareils'}</button>
@@ -4145,6 +4174,7 @@ document.addEventListener('click', async e => {
       if(!text){ toast('Écris un message'); return; }
       state.adminMsg = text; await Store.saveConfig({ banner: { on:true, text, tone: state.adminTone || (state.config.banner||{}).tone || 'info', id: Date.now().toString(36) } }); toast('Message publié'); return; }
     case 'banner-off': await Store.saveConfig({ banner: { ...(state.config.banner||{ text:'', tone:'info', id:'0' }), on:false } }); toast('Message retiré'); return;
+    case 'ai-model': { const m = AI_MODELS.find(x => x.id === d.m); if(m){ await Store.saveConfig({ aiModel: m.id }); toast(`Jet utilise maintenant ${m.name}`); } return; }
     case 'admin-push-build': if(BUILD){ await Store.saveConfig({ minBuild: BUILD }); toast('Mise à jour proposée à tous les appareils'); } return;
     case 'clear-ask': state.confirmClear = true; return render();
     case 'clear-cancel': state.confirmClear = false; return render();

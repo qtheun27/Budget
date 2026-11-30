@@ -16,7 +16,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import webpush from 'web-push';
 import { runReminders, setupPush, pushToUser, APP_URL } from './lib/notify.mjs';
-import { askJet as runJet, Anthropic, DAILY_LIMIT } from './lib/jet.mjs';
+import { askJet as runJet, Anthropic, DAILY_LIMIT, MODEL as JET_MODEL, MODELS as JET_MODELS } from './lib/jet.mjs';
 
 initializeApp();
 const db = getFirestore();
@@ -51,6 +51,14 @@ export const messageSupport = onDocumentCreated({ document: 'support/{uid}/messa
 });
 
 // ---------- Jet : questions libres (IA) ----------
+// Modèle choisi par l'administrateur (console) : relu au plus une fois par minute.
+let modelCache = { at: 0, v: JET_MODEL };
+async function jetModel(){
+  if(Date.now() - modelCache.at < 60000) return modelCache.v;
+  try { const m = (await db.doc('config/app').get()).data()?.aiModel; modelCache = { at: Date.now(), v: JET_MODELS.includes(m) ? m : JET_MODEL }; }
+  catch { modelCache.at = Date.now(); }
+  return modelCache.v;
+}
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
 const GLOBAL_DAILY_LIMIT = 150;   // questions par jour pour toute l'appli (≈ 3 € maximum)
 export const askJet = onCall({ secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 90, memory: '256MiB', maxInstances: 3 }, async req => {
@@ -69,8 +77,9 @@ export const askJet = onCall({ secrets: [ANTHROPIC_API_KEY], timeoutSeconds: 90,
   if(n === -2) throw new HttpsError('resource-exhausted', "Jet a beaucoup travaillé aujourd'hui. Reviens demain !");
   if(n < 0) throw new HttpsError('resource-exhausted', `Tu as posé ${DAILY_LIMIT} questions aujourd'hui. Jet se repose, reviens demain !`);
   try {
-    const r = await runJet({ apiKey: ANTHROPIC_API_KEY.value(), question: question.trim(), context, history: Array.isArray(history) ? history : [] });
-    if(r.usage) log('askJet', uid.slice(0, 6), `in=${r.usage.input_tokens} cache=${r.usage.cache_read_input_tokens || 0} out=${r.usage.output_tokens}`);
+    const model = await jetModel();
+    const r = await runJet({ apiKey: ANTHROPIC_API_KEY.value(), question: question.trim(), context, history: Array.isArray(history) ? history : [], model });
+    if(r.usage) log('askJet', uid.slice(0, 6), model, `in=${r.usage.input_tokens} cache=${r.usage.cache_read_input_tokens || 0} out=${r.usage.output_tokens}`);
     return { text: r.text, left: DAILY_LIMIT - n };
   } catch(e){
     if(e instanceof Anthropic.AuthenticationError){ logger.error('askJet: clé d\'API refusée'); throw new HttpsError('failed-precondition', 'Jet n\'est pas encore configuré.'); }
