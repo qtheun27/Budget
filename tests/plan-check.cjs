@@ -13,7 +13,10 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       chk(Math.abs(T.rest-F)<2, `${tag} : reste ${Math.round(T.rest)} ≠ libre des personnes ${Math.round(F)}`);
       chk(Math.abs(sum(MP.accounts,a=>a.rest)-F)<2, `${tag} : somme des restes par compte ≠ libre`);
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
-      MP.free.forEach(f=>chk(f.free>=-0.5 && isFinite(f.free), `${tag} : libre négatif ou invalide`));
+      const wNow = MP.warn[0] && MP.warn[0].now;
+      MP.free.forEach(f=>chk(isFinite(f.free) && (f.free>=-0.5 || wNow), `${tag} : libre négatif sans manque annoncé`));
+      if(wNow) chk(T.rest < -0.5 && Math.abs(-T.rest - MP.warn[0].a) < 2, `${tag} : manque de ${Math.round(MP.warn[0].a)} € annoncé mais le reste affiché est ${Math.round(T.rest)}`);
+      if(MP.MI.key==='serre') MP.transfers.filter(t=>t.from.key===RES.key).forEach(()=>{});
       if(MP.MI.key==='serre') MP.accounts.forEach(a=>(a.cur||[]).forEach(x=>chk(!(isEnvie(x.l) && x.l.keep!==true), `${tag} : l'envie « ${x.l.label} » est comptée dans À payer`)));
       // « De côté » = seulement l'anticipation : virements vers la réserve (+ impôt estimé)
       chk(Math.abs(T.side - sum(MP.transfers.filter(t=>t.to.key===RES.key),t=>t.a) - (MP.MI.key==='serre' ? sum(MP.P.cols,c=>c.tax) : 0)) < 1.5, `${tag} : De côté contient autre chose que l'anticipation`);
@@ -40,6 +43,16 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       else chk(r1 <= r0 + 0.5, `garder « ${l.label} » augmente le reste`); });
   }
   { const lines=base.map(x=>canKeep(x)?{...x,keep:true}:x); run('tout gardé', lines, null); }
+  { const lines=base.map(x=>canKeep(x)?{...x,keep:false}:x); run('rien gardé', lines, null); }
+  // Passage d'un mode à l'autre : plus de revenus ou plus d'épargne ne doit jamais faire reculer le mode.
+  const rank={serre:0,equilibre:1,respire:2};
+  const modeFor=(f, sav)=>{ state.lines=base.map(l=>l.kind==='income'?{...l,amount:l.amount*f}:l); state.meta.start={sav,debt:0}; reset(); return modeInfo().key; };
+  let prev=-1, seen=[]; for(const f of [0.5,0.7,0.85,1,1.1,1.25,1.5,2,3,5]){ const m=modeFor(f, 200000); seen.push(f+'×:'+m); chk(rank[m]>=prev, `revenus ×${f} : le mode recule (${seen.join(', ')})`); prev=rank[m]; }
+  chk(seen.some(x=>x.endsWith('serre')) && seen.some(x=>x.endsWith('respire')), `les revenus ne font pas passer de Serré à Ça respire (${seen.join(', ')})`);
+  prev=-1; seen=[]; for(const sv of [0,500,1000,2000,5000,10000,30000,100000]){ const m=modeFor(1.3, sv); seen.push(sv+'€:'+m); chk(rank[m]>=prev, `épargne ${sv} € : le mode recule (${seen.join(', ')})`); prev=rank[m]; }
+  prev=9; seen=[]; for(const db of [0,500,2000,5000,20000]){ state.lines=base; state.meta.start={sav:0,debt:db}; reset(); const m=modeInfo().key; seen.push(db+'€ dette:'+m); chk(rank[m]<=prev, `dette ${db} € : le mode remonte (${seen.join(', ')})`); prev=rank[m]; }
+  // chaque mode, mois par mois, sur des revenus différents
+  for(const f of [0.8,1.3,2.5]){ run(`revenus ×${f}`, base.map(l=>l.kind==='income'?{...l,amount:l.amount*f}:l), {sav:50000,debt:0}); }
   return { n: ok.n, fails };
  }, D);
  console.log(`${res.n} vérifications, ${res.fails.length} échec(s)`); res.fails.slice(0,25).forEach(f=>console.log(' ✗ '+f)); if(errs.length) console.log(errs);

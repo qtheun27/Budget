@@ -433,6 +433,11 @@ button.row:hover{background:var(--fill2)}
 .m-dg{border-top:.5px solid var(--sep)}.m-dg:first-of-type{border-top:0}.m-dg summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font-weight:600;font-size:14.5px}.m-dg summary::-webkit-details-marker{display:none}
 .m-dg summary span{flex:1;min-width:0}.m-dg summary svg{width:13px;height:13px;color:var(--fg2);transition:transform .2s}.m-dg[open] summary svg{transform:rotate(90deg)}
 .m-dl{display:flex;flex-direction:column;gap:7px;padding:0 0 10px 2px}.m-det-r span small{display:block;font-size:12px;color:var(--fg2);opacity:.85}
+.m-short{display:flex;flex-direction:column;gap:10px;border:1.5px solid rgba(224,64,63,.35);background:var(--red-soft)}
+.m-short-h{display:flex;gap:10px;align-items:center}.m-short-h>div{display:flex;flex-direction:column;gap:2px;font-size:14.5px}.m-short-h b:first-child{font-size:16px;color:var(--red)}
+.m-short-r{display:flex;align-items:center;gap:10px;border-top:.5px solid var(--sep);padding-top:8px}.m-short-r>span{flex:1;min-width:0;display:flex;flex-direction:column}.m-short-r .btn{height:34px;padding:0 12px;font-size:13.5px;flex:none}
+.m-short-a{display:flex;gap:8px;flex-wrap:wrap}.m-short-a .btn{height:36px;padding:0 14px;font-size:14px}
+.m-tile.neg{border-color:rgba(224,64,63,.5)}.m-tile.neg b{color:var(--red)!important}.m-tile.neg .m-tl i{background:var(--red)!important}
 .pa-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:15px;margin:14px 2px 8px}
 .pa-list{display:flex;flex-direction:column;gap:6px}
 .pa-row{display:flex;align-items:flex-start;gap:8px;background:var(--bg);border-radius:14px;padding:8px 8px 8px 10px;transition:opacity .2s}
@@ -2697,11 +2702,13 @@ function serreSeq(off){
     let level = Infinity, c2 = B; for(let j = k; j <= k + H_SERRE && j < rh.length; j++){ c2 += rh[j]; level = Math.min(level, c2 / (j - k + 1)); }
     const free = Math.max(0, Math.min(level, B + rh[k])); let hard = null;
     for(let j = k + 1; j <= k + H_SERRE && j < rh.length; j++) if(rh[j] < -0.5){ hard = budgetPeriod(j).month; break; }
-    B = B + rh[k] - free; hs.push({ free, B, hardMonth: hard });
+    // Manque réel : on ne reprend jamais à la réserve plus que ce qu'elle contient ; le reste est un manque affiché en rouge.
+    const take = Math.max(0, free - rh[k]), short = Math.max(0, take - Math.max(0, B));
+    B = B + rh[k] - free; hs.push({ free, B, short, hardMonth: hard });
   }
   const seq = {};
-  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = hs[k].free * share(u);
-    return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, debtNow: d, hardMonth: hs[k].hardMonth }; }); });
+  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = (hs[k].free - hs[k].short) * share(u);
+    return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, short: hs[k].short, debtNow: d, hardMonth: hs[k].hardMonth }; }); });
   return (serreCache = { k:key, v:{ seq, cols } }).v;
 }
 /** Plan du mois (off = décalage en mois) : comptes, virements, factures à payer, libre par personne. */
@@ -2734,7 +2741,7 @@ function monthPlan(off = 0){
   const share = u => multi ? pct[u] : 1;
   const SQ = serreSeq(off), cols0 = SQ.cols[off], out = {}, warn = [];
   persons.forEach(u => { out[u] = SQ.seq[u][off]; });
-  { const s0 = SQ.seq[persons[0]]; for(let j = off; j < s0.length; j++){ if(s0[j].B < -0.5){ warn.push({ uid: null, a: -s0[j].B, month: budgetPeriod(j).month, now: j === off }); break; } } }
+  { const s0 = SQ.seq[persons[0]]; for(let j = off; j < s0.length; j++){ if(s0[j].short > 0.5){ warn.push({ uid: null, a: s0[j].short, month: budgetPeriod(j).month, off: j, now: j === off }); break; } } }
   // virements : pot commun, couverture du pro, réserve
   const tr = []; const byKey = Object.fromEntries(P.cols.map(c => [c.key, c]));
   const add = (from, to, a, u, det) => { a = Math.round(a); if(a < 1) return; const t = tr.find(x => x.from.key === from.key && x.to.key === to.key); if(t){ t.a += a; t.det.push(...det); } else tr.push({ from, to, a, u, det:[...det] }); };
@@ -2743,7 +2750,8 @@ function monthPlan(off = 0){
   cols0.filter(x => x.c.pro && x.net < -0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro) || P.cols.find(c => !c.pro && c.key !== 'common'); if(pv) add(pv, x.c, -x.net, x.c.uid, [{ t:'Pour couvrir le compte pro', a:-x.net }]); });
   cols0.filter(x => x.c.pro && x.net > 0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro); if(pv) add(x.c, pv, x.net, x.c.uid, [{ t:'Ce que le pro te verse', a:x.net }]); });
   persons.forEach(u => { const o = out[u], pv = P.cols.find(c => (multi ? c.uid === u : true) && !c.pro && c.key !== 'common') || P.cols[0];
-    const why = o.hardMonth != null ? `Pour ${MONTHS_L[o.hardMonth]}` : 'Pour les prochains mois';
+    const prevB = off > 0 ? SQ.seq[u][off - 1].B : 0;
+    const why = prevB < -0.5 ? 'Pour combler le manque des mois précédents' : o.hardMonth != null ? `Pour ${MONTHS_L[o.hardMonth]}` : 'Pour les prochains mois';
     if(o.flow > 0.5) add(pv, RES, o.flow, u, [{ t: why, a:o.flow }]);
     else if(o.flow < -0.5) add(RES, pv, -o.flow, u, [{ t:'Repris pour couvrir ce mois-ci', a:-o.flow }]); });
   cols0.filter(x => x.fromRes > 0.5).forEach(x => add(RES, x.c, x.fromRes, x.c.uid, [{ t:'Factures déjà provisionnées', a:x.fromRes }]));
@@ -2835,6 +2843,22 @@ function openSD(){
     <label>Dette à rembourser<small>Découvert, carte de crédit pas encore prélevée</small><input class="inp" id="st-debt" inputmode="decimal" placeholder="0 €" value="${st.debt ? Math.round(st.debt) : ''}"></label>
     ${multi ? `<label>La dette est sur le compte de<select class="inp" id="st-who"><option value="">Partagée entre nous</option>${people().map(u => `<option value="${esc(u)}"${st.who === u ? ' selected' : ''}>${esc(firstName(u))}</option>`).join('')}</select></label>` : ''}</div>
     <button class="btn primary block press" data-act="start-save">Enregistrer</button>`);
+}
+/** Ce qu'on peut retirer pour combler un manque : les lignes gardées, celles qui libèrent le plus avant le mois difficile d'abord. */
+function shortageFixes(MP){
+  const w = MP.warn[0]; if(!w) return [];
+  const until = w.off ?? MP.off, kept = state.lines.filter(l => isActive(l) && canKeep(l) && keepsInSerre(l));
+  const gain = {}; for(let o = MP.off; o <= until; o++) planColumns(o).cols.forEach(c => [...c.r.cur, ...c.r.bills, ...c.r.save].forEach(x => { if(kept.includes(x.l)) gain[x.l.id] = (gain[x.l.id] || 0) + x.a; }));
+  return kept.filter(l => gain[l.id] > 0.5).map(l => ({ l, a: gain[l.id] })).sort((a, b) => b.a - a.a);
+}
+function shortageCard(MP){
+  const w = MP.warn[0]; if(!w) return '';
+  const F = shortageFixes(MP); let cum = 0; const pick = []; for(const f of F){ if(cum >= w.a - 0.5) break; pick.push(f); cum += f.a; }
+  const enough = cum >= w.a - 0.5;
+  return `<section class="card m-short"><div class="m-short-h">${jet('alerte', 44)}<div><b>Ça ne passe pas${w.now ? ' ce mois-ci' : ` en ${MONTHS_L[w.month]}`}</b><span>Il manque <b class="num">${eur(w.a, 0)}</b>. ${pick.length ? 'Voici ce qui peut être retiré :' : 'Il faudra de l\'épargne, ou réduire des dépenses.'}</span></div></div>
+    ${pick.map(f => `<div class="m-short-r"><span><b>${esc(f.l.label)}</b><span class="muted small">libère ${eur(f.a, 0)} d'ici ${MONTHS_L[w.month]}</span></span><button class="btn gray press" data-act="keep-line" data-id="${esc(f.l.id)}" data-v="0">Ne plus garder</button></div>`).join('')}
+    ${pick.length && !enough ? `<p class="muted small" style="margin:0">Même sans tout ça, il manquerait encore ${eur(w.a - cum, 0)}.</p>` : ''}
+    <div class="m-short-a"><button class="btn tint press" data-act="sd-open">Ajouter de l'épargne</button><button class="btn gray press" data-act="ask" data-id="less">Comment dépenser moins ?</button></div></section>`;
 }
 /* ================= Mon mois ================= */
 const sgn = v => `${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}`;
@@ -2948,11 +2972,11 @@ function viewMois(){
     <div class="m-top"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= -1 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
       <button class="m-pill ${MI.key} press" data-act="mode-info" aria-label="Mode ${MI.mode.label} : voir l'explication"><i></i>${MI.mode.label}<span>${goalShort}</span>${ic('chev', 2.4)}</button>
       <button class="mini press" data-act="plan-off" data-d="1" ${off >= 11 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
-    ${MP.warn.length ? `<button class="m-alert press" data-act="ask" data-id="free">${jet('alerte', 36)}<span>Il manquera <b>${eur(MP.warn[0].a, 0)}</b> en ${MONTHS_L[MP.warn[0].month]}. Touchez pour une solution.</span></button>` : ''}
+    ${shortageCard(MP)}
     ${multi || MP.accounts.length > 1 ? `<div class="m-chips">${chips.map(([k, l]) => `<button class="m-chip press" data-act="mscope" data-k="${esc(k)}" aria-pressed="${scope === k}">${esc(l)}</button>`).join('')}</div>` : ''}
     <section class="card m-sum">
       <div class="m-bar"><i style="width:${pct(T.pay)}%" class="p"></i><i style="width:${pct(T.side)}%" class="s"></i><i style="width:${pct(T.rest)}%" class="r"></i></div>
-      <div class="m-tiles">${tiles.map(([k, l, h, v]) => `<button class="m-tile press t-${k}${tile === k ? ' on' : ''}" data-act="mtile" data-k="${k}" aria-expanded="${tile === k}"><span class="m-tl"><i></i>${l}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></button>`).join('')}</div>
+      <div class="m-tiles">${tiles.map(([k, l, h, v]) => `<button class="m-tile press t-${k}${tile === k ? ' on' : ''}${k === 'rest' && v < -0.5 ? ' neg' : ''}" data-act="mtile" data-k="${k}" aria-expanded="${tile === k}"><span class="m-tl"><i></i>${k === 'rest' && v < -0.5 ? 'Manque' : l}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></button>`).join('')}</div>
       ${tile ? `<div class="m-det"><div class="m-det-h"><b>${{ inc:'Rentrées', pay:'À payer', side:'De côté', rest:'Reste' }[tile]}</b><button class="link small" data-act="mtile" data-k="${tile}">Fermer</button></div>${det.length ? det.map(g => `<details class="m-dg"${det.length === 1 || tile === 'rest' ? ' open' : ''}><summary><span>${esc(g.t)}</span><b class="num">${sgn(g.v)}</b>${ic('chev', 2.2)}</summary>
         <div class="m-dl">${g.items.map(x => `<div class="m-det-r"><span>${esc(x.t)}${x.s ? `<small>${esc(x.s)}</small>` : ''}</span><b class="num">${sgn(x.v)}</b></div>`).join('')}</div></details>`).join('') : '<p class="muted small" style="margin:0">Rien ce mois-ci.</p>'}</div>` : ''}
       ${showStart ? `<button class="m-sd press" data-act="sd-open"><span>Épargne et dettes</span><span class="muted">${sdTxt} ›</span></button>` : ''}
@@ -4124,7 +4148,7 @@ document.addEventListener('click', async e => {
     case 'keep-line': { const l = state.lines.find(x => x.id === d.id); if(!l) return; const on = d.v === '1';
       const before = Math.round(moisTotals(monthPlan(0), 'tout').rest);
       await Store.save({ ...l, keep: on }); const after = Math.round(moisTotals(monthPlan(0), 'tout').rest);
-      toast(on ? `${l.label} gardée : reste ${eur(before, 0)} → ${eur(after, 0)}` : `${l.label} en pause pendant le mode Serré`); return; }
+      toast(on ? `${l.label} gardée : reste ${eur(before, 0)} → ${eur(after, 0)}` : `${l.label} n'est plus gardée${monthPlan(0).warn.length ? '' : ' : ça passe ✓'}`); return; }
     case 'keep-open': openKeepSheet(); return;
     case 'mode-info': openModeInfo(); return;
     case 'sd-open': openSD(); return;
