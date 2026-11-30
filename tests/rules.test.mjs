@@ -314,6 +314,9 @@ test('un membre règle le partage et les soldes ; un étranger non', async () =>
   await assertSucceeds(updateDoc(doc(as('A'), 'households/h1'), { split: { mode: 'custom', shares: { A: 60, B: 40 } } }));
   await assertSucceeds(updateDoc(doc(as('A'), 'households/h1'), { balances: { all: { amount: 1250.5, date: '2026-11-12', at: 1 } } }));
   await assertFails(updateDoc(doc(as('A'), 'households/h1'), { split: { mode: 'moitie' } }));
+  await assertSucceeds(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 1300, debt: 0, at: 1 } }));
+  await assertFails(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: -5, debt: 0 } }));
+  await assertFails(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 10, debt: 0, iban: 'x' } }));
   await assertFails(updateDoc(doc(as('A'), 'households/h1'), { split: { mode: 'equal' }, owner: 'A2' }));
   await assertFails(updateDoc(doc(as('Q'), 'households/h1'), { split: { mode: 'equal' } }));
 });
@@ -361,4 +364,6 @@ test('provision souple ou obligatoire : booléen seulement', async () => {
   await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/p2'), { ...line, pause: { until: '2027-09-01', pct: 50 } }));
   await assertFails(setDoc(doc(as('A'), 'households/h1/lines/p3'), { ...line, pause: { until: '2027-09-01', pct: 150 } }));
   await assertFails(setDoc(doc(as('A'), 'households/h1/lines/p4'), { ...line, pause: { until: '2027-09-01', pct: 0, x: 1 } }));
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/k1'), { ...line, keep: true }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/lines/k2'), { ...line, keep: 'oui' }));
 });

@@ -79,8 +79,9 @@ service cloud.firestore {
 
       // Un membre règle le partage du pot commun ou met à jour un solde de compte.
       allow update: if isMember(hid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['split', 'balances'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['split', 'balances', 'start'])
         && (!('split' in request.resource.data) || validSplit(request.resource.data.split))
+        && (!('start' in request.resource.data) || validStart(request.resource.data.start))
         && (!('balances' in request.resource.data) || (request.resource.data.balances is map && request.resource.data.balances.size() <= 8));
 
       allow delete: if false;
@@ -153,6 +154,14 @@ service cloud.firestore {
         && (p.at is int || p.at is float);
     }
 
+    // Point de départ du foyer : épargne disponible et dette à rembourser (montants en euros).
+    function validStart(s) {
+      return s is map && s.keys().hasOnly(['sav', 'debt', 'at'])
+        && s.sav is number && s.sav >= 0 && s.sav < 10000000
+        && s.debt is number && s.debt >= 0 && s.debt < 10000000
+        && (!('at' in s) || s.at is number);
+    }
+
     function validDeposit(d) {
       return d.keys().hasOnly(['period', 'col', 'items', 'by', 'at'])
         && d.period is string && d.period.size() == 10
@@ -189,7 +198,7 @@ service cloud.firestore {
 
     // who : ligne attribuée à un membre précis du foyer (absent = commune).
     function validLine(d, hid) {
-      return d.keys().hasOnly(['kind', 'label', 'amount', 'freq', 'cat', 'due', 'end', 'parts', 'variable', 'saved', 'pro', 'who', 'payer', 'flex', 'pause', 'example', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['kind', 'label', 'amount', 'freq', 'cat', 'due', 'end', 'parts', 'variable', 'saved', 'pro', 'who', 'payer', 'flex', 'pause', 'keep', 'example', 'createdAt', 'updatedAt'])
         && d.keys().hasAll(['kind', 'label', 'amount', 'freq', 'cat'])
         && d.kind in ['income', 'expense']
         && d.label is string && d.label.size() > 0 && d.label.size() <= 60
@@ -203,6 +212,7 @@ service cloud.firestore {
         && (!('saved' in d) || ((d.saved is int || d.saved is float) && d.saved >= 0 && d.saved < 10000000))
         && (!('pro' in d) || (d.pro is int && d.pro >= 0 && d.pro <= 100))
         && (!('flex' in d) || d.flex is bool)   // provision souple (enveloppe) ou obligatoire
+        && (!('keep' in d) || d.keep is bool)   // gardée même en mode Serré
         && (!('pause' in d) || (d.pause is map && d.pause.keys().hasOnly(['until', 'pct']) && d.pause.until is string && d.pause.until.size() == 10
               && d.pause.pct is int && d.pause.pct >= 0 && d.pause.pct <= 100))   // levier de stratégie : montant réduit jusqu'à une date
         && (!('payer' in d) || d.payer == 'perso')   // ligne mixte payée par le compte privé ou commun (sinon : par le compte pro)
