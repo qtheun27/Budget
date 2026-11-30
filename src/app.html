@@ -2590,7 +2590,7 @@ function askAnswers(){
     myWarn ? `Même ainsi, il manquera <b>${eur(myWarn.a, 0)}</b> en ${MONTHS_L[myWarn.month]}.` : 'Dès que les mois lourds sont couverts, le libre réapparaît.',
     MI.key === 'serre' ? 'Tu peux déclarer une épargne dans <b>Point de départ</b> : elle couvre les mois durs et libère du reste.' : ''].filter(Boolean) });
   Q.push({ id:'level', q:`Que veut dire « ${MI.mode.label} » ?`, pose: MI.key === 'respire' ? 'bravo' : 'reflechit', a:[
-    { serre:"Même en lissant toute l'année, un mois manquerait d'argent. Alors on paie ce qui tombe, on prépare seulement les 6 prochains mois, et les envies et l'épargne passent à zéro (sauf celles que vous gardez).",
+    { serre:"Même en lissant toute l'année, un mois manquerait d'argent. Alors on paie ce qui tombe, on prépare seulement les 12 prochains mois, et les envies et l'épargne passent à zéro (sauf celles que vous gardez).",
       equilibre:"Le budget tient sur l'année : chaque facture a sa provision mensuelle, et la réserve paie les grosses factures le jour où elles tombent.",
       respire:"Il reste une vraie marge chaque mois et votre coussin de sécurité est couvert : on peut faire travailler une partie de cet argent." }[MI.key],
     `Un mois ordinaire, tout lissé, finit à <b>${MI.ord < 0 ? '−' : '+'}${eur(Math.abs(MI.ord), 0)}</b>.`,
@@ -2621,10 +2621,10 @@ function jetPanelRaw(inner){
 /* ================= Modes : Serré, Équilibré, Ça respire =================
    L'appli choisit le mode toute seule :
    - Serré : même en lissant toute l'année, il manquerait de l'argent un mois (après l'épargne déclarée).
-     On paie ce qui tombe, on prépare seulement les 6 prochains mois, envies et épargne à zéro (sauf lignes gardées).
+     On paie ce qui tombe, on prépare seulement les 12 prochains mois, envies et épargne à zéro (sauf lignes gardées).
    - Équilibré : le lissage de l'année tient.
    - Ça respire : marge d'au moins 10 % des revenus et coussin de 3 mois de charges couvert par l'épargne. */
-const H_SERRE = 6;
+const H_SERRE = 12;
 const MODES = {
   serre: { key:'serre', label:'Serré', tone:'warn' },
   equilibre: { key:'equilibre', label:'Équilibré', tone:'info' },
@@ -2701,7 +2701,7 @@ function serreSeq(off){
   }
   const seq = {};
   persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = hs[k].free * share(u);
-    return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, debtNow: k === 0 ? d : 0, hardMonth: hs[k].hardMonth }; }); });
+    return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, debtNow: d, hardMonth: hs[k].hardMonth }; }); });
   return (serreCache = { k:key, v:{ seq, cols } }).v;
 }
 /** Plan du mois (off = décalage en mois) : comptes, virements, factures à payer, libre par personne. */
@@ -2719,6 +2719,9 @@ function monthPlan(off = 0){
       return { c, rest: inc - pay - side }; });
     // Le surplus du compte pro est versé sur le privé de la même personne : le libre finit sur le compte privé.
     mk().filter(x => x.c.pro && x.rest > 0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro); if(pv) A.rows.push({ from:x.c, to:pv, a:Math.round(x.rest), u:x.c.uid, det:[{ t:'Ce que le pro te verse', a:Math.round(x.rest) }] }); });
+    // Et l'inverse : un compte pro dans le rouge est couvert par le privé de la même personne.
+    mk().filter(x => x.c.pro && x.rest < -0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro); if(!pv) return; const a = Math.round(-x.rest);
+      const t = A.rows.find(r => r.from.key === pv.key && r.to.key === x.c.key); if(t){ t.a += a; t.det.push({ t:'Pour couvrir le compte pro', a }); } else A.rows.push({ from:pv, to:x.c, a, u:x.c.uid, det:[{ t:'Pour couvrir le compte pro', a }] }); });
     const accounts = P.cols.map(c => { const tin = sum(A.rows.filter(t => t.to.key === c.key), t => t.a), tout = A.rows.filter(t => t.from.key === c.key);
       const billsRes = sum(c.r.bills.filter(x => !x.paid), x => x.fromRes);
       const inc = c.inc + tin, pay = c.toPay + c.late + billsRes + c.save + sum(tout.filter(t => t.to.key !== RES.key), t => t.a), side = sum(tout.filter(t => t.to.key === RES.key), t => t.a);
@@ -2812,7 +2815,7 @@ function openKeepSheet(){
 /** Explication du mode (au toucher de la pastille). */
 function openModeInfo(){
   const MP = monthPlan(Math.max(0, state.planOff || 0)), MI = MP.MI;
-  const how = "Alors on paie ce qui tombe, on prépare seulement les 6 prochains mois, et l'épargne, les envies et le mis de côté passent à zéro, sauf ce que vous gardez.";
+  const how = "Alors on paie ce qui tombe, on prépare seulement les 12 prochains mois, et l'épargne, les envies et le mis de côté passent à zéro, sauf ce que vous gardez.";
   const why = MI.key === 'serre' ? (MI.year < -0.5 ? `Sur les 12 prochains mois, vous dépensez ${eur(-MI.year, 0)} de plus que vous ne gagnez (tout lissé). ${how}` : `Sur l'année ça tient, mais un mois manquerait d'argent : il faudrait ${eur(MI.eff, 0)} de plus au pire moment. ${how}`)
     : MI.key === 'respire' ? `Il reste environ ${eur(MI.ord, 0)} de marge par mois et votre coussin de sécurité est couvert : on peut faire travailler une partie de cet argent.`
     : "Toute l'année est lissée : chaque facture a sa provision mensuelle, et la réserve paie les grosses factures le jour où elles tombent.";
@@ -2907,7 +2910,7 @@ function viewMois(){
   const scope = MP.accounts.some(a => a.key === state.mScope) ? state.mScope : 'tout', T = moisTotals(MP, scope);
   const tile = state.mTile, st = MI.st;
   const why = MI.key === 'serre'
-    ? (MP.warn.length ? `Même en préparant, il manquera ${eur(MP.warn[0].a, 0)} en ${MONTHS_L[MP.warn[0].month]}.` : `Sans préparation, un mois manquerait d'argent : on paie ce qui tombe et on prépare les 6 prochains mois. Envies et épargne à zéro, sauf celles que vous gardez.`)
+    ? (MP.warn.length ? `Même en préparant, il manquera ${eur(MP.warn[0].a, 0)} en ${MONTHS_L[MP.warn[0].month]}.` : `Sans préparation, un mois manquerait d'argent : on paie ce qui tombe et on prépare les 12 prochains mois. Envies et épargne à zéro, sauf celles que vous gardez.`)
     : MI.key === 'respire' ? `Marge d'environ ${eur(MI.ord, 0)} par mois et coussin de sécurité couvert.` : `Toute l'année est lissée : chaque facture a sa provision, pas de surprise.`;
   const goal = MI.key === 'serre' ? `<div class="m-goal">${ic('star', 2)}<span><b>Objectif Équilibré</b> : ${MI.exit ? `prévu en ${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas encore en vue sur 18 mois'}${MI.eff > 0.5 ? ` · ou dès ${eur(MI.eff, 0)} d'épargne` : ''}${MI.ends[0] ? ` · ${esc(MI.ends[0].label)} se termine en ${MONTHS_L[+MI.ends[0].end.slice(5, 7) - 1]} ${MI.ends[0].end.slice(0, 4)} (+${eur(yearlyRaw(MI.ends[0]) / 12, 0)}/mois)` : ''}.</span></div>` : '';
   const chips = [['tout', 'Tout'], ...MP.accounts.map(a => [a.key, accLabel(a.c, multi)])];
@@ -2973,7 +2976,7 @@ function jetContext(){
   const who = l => { const u = whoOf(l); return u ? firstName(u) : (people().length >= 2 ? 'commun' : ''); };
   L.push(`Date : ${today0().toLocaleDateString('fr-BE')}. Mois budgétaire : ${periodText(per)} (salaire du ${per.D}).`);
   if(people().length >= 2) L.push(`Foyer : ${people().map(firstName).join(' et ')}. Je suis ${firstName(state.user.uid)}. Partage du commun : ${(SPLIT_MODES[(state.meta.split || {}).mode] || 'à parts égales').toLowerCase()}.`);
-  L.push(`Mode choisi par l'appli : ${MI.mode.label}. Un mois ordinaire tout lissé : ${MI.ord < 0 ? '−' : '+'}${e0(Math.abs(MI.ord))}. Sur 12 mois tout lissé : ${MI.year < 0 ? '−' : '+'}${e0(Math.abs(MI.year))}.${MI.key === 'serre' ? ` Manque à couvrir sur l'année : ${e0(MI.eff)}. Objectif Équilibré : ${MI.exit ? `${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas en vue sur 18 mois'}. En Serré : on paie ce qui tombe (factures à date en entier le mois où elles tombent), on garde seulement ce qu'il faut pour les 6 mois suivants, envies (provisions souples) et épargne à zéro sauf lignes gardées.` : ''}`);
+  L.push(`Mode choisi par l'appli : ${MI.mode.label}. Un mois ordinaire tout lissé : ${MI.ord < 0 ? '−' : '+'}${e0(Math.abs(MI.ord))}. Sur 12 mois tout lissé : ${MI.year < 0 ? '−' : '+'}${e0(Math.abs(MI.year))}.${MI.key === 'serre' ? ` Manque à couvrir sur l'année : ${e0(MI.eff)}. Objectif Équilibré : ${MI.exit ? `${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas en vue sur 18 mois'}. En Serré : on paie ce qui tombe (factures à date en entier le mois où elles tombent), on garde seulement ce qu'il faut pour les 12 mois suivants, envies (provisions souples) et épargne à zéro sauf lignes gardées.` : ''}`);
   if(MI.st.sav || MI.st.debt) L.push(`Point de départ déclaré : épargne ${e0(MI.st.sav)}, dette (découvert ou carte) ${e0(MI.st.debt)}.`);
   if(MI.ends.length) L.push(`Crédits qui se terminent : ${MI.ends.map(l => `${l.label} (${e0(yearlyRaw(l) / 12)}/mois, fin ${l.end})`).join(' ; ')}.`);
   L.push('Ce mois-ci, par compte (rentrées / à payer / de côté / reste) :');
