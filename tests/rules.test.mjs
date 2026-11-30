@@ -357,4 +357,8 @@ test('ligne mixte : payée par le compte privé (payer = perso) acceptée, autre
 test('provision souple ou obligatoire : booléen seulement', async () => {
   await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/f1'), { ...line, flex: true }));
   await assertFails(setDoc(doc(as('A'), 'households/h1/lines/f2'), { ...line, flex: 'oui' }));
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/p1'), { ...line, pause: { until: '2027-09-01', pct: 0 } }));
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/p2'), { ...line, pause: { until: '2027-09-01', pct: 50 } }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/lines/p3'), { ...line, pause: { until: '2027-09-01', pct: 150 } }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/lines/p4'), { ...line, pause: { until: '2027-09-01', pct: 0, x: 1 } }));
 });

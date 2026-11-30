@@ -352,6 +352,24 @@ button.row:hover{background:var(--fill2)}
 .td-free span{font-size:13px;color:var(--fg2)}.td-free b{font-size:24px;color:var(--green)}.td-free.zero{background:var(--fill,rgba(120,120,128,.12))}.td-free.zero b{color:var(--fg)}
 .td-warn{display:flex;gap:8px;font-size:13.5px;background:var(--orange-soft);border-radius:10px;padding:8px 10px}.td-warn svg{width:16px;height:16px;flex:none;margin-top:2px;color:var(--orange)}
 .yp-h{margin-top:18px;padding-top:12px;border-top:.5px solid var(--sep)}
+.strat .st-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.strat .st-top h2{margin:0;font-size:19px}.strat .st-top .muted{margin-left:auto}
+.st-goal{margin:12px 0 4px}.st-gl{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}.st-gl span{font-weight:600}
+.sl{display:flex;gap:10px;align-items:center;background:var(--bg);border-radius:14px;padding:10px;margin-top:8px}
+.sl-ic{flex:none;width:36px;height:36px;border-radius:10px;background:var(--accent-soft,rgba(10,102,255,.1));color:var(--accent);display:flex;align-items:center;justify-content:center}.sl-ic svg{width:19px;height:19px}
+.sl.on .sl-ic{background:var(--green-soft);color:var(--green)}
+.sl-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.sl-b b{font-size:14.5px}.sl-b span{font-size:12.5px;color:var(--fg2);line-height:1.3}
+.sl-a{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}.sl-a>b{font-size:15px;color:var(--green)}
+.sl-go{height:30px;padding:0 12px;font-size:13px}.sl-no{font-size:12px;color:var(--fg2)}
+.st-ph{display:flex;margin-top:14px;padding-top:12px;border-top:.5px solid var(--sep)}
+.st-ph>div{flex:1;display:flex;flex-direction:column;gap:2px;position:relative;padding-top:14px;font-size:12px;color:var(--fg2);min-width:0}
+.st-ph>div::before{content:'';position:absolute;top:4px;left:0;right:0;height:2px;background:var(--sep)}
+.st-ph i{position:absolute;top:0;left:0;width:10px;height:10px;border-radius:50%;background:var(--sep)}.st-ph .on i{background:var(--accent)}
+.st-ph b{font-size:13px;color:var(--fg)}
+.pa-base{display:flex;flex-direction:column;gap:2px;margin-top:10px}
+.pb-r{display:grid;grid-template-columns:minmax(0,1.3fr) 1fr 1fr 1fr;align-items:center;gap:6px;padding:5px 2px;border-bottom:.5px solid var(--sep);font-size:14px}
+.pb-r:last-child{border-bottom:0}.pb-r>b{text-align:right;font-weight:650}.pb-r>b.in{color:var(--green)}
+.pb-hd{font-size:11.5px;color:var(--fg2);font-weight:600;border-bottom:0;padding-bottom:0}.pb-hd span{text-align:right}.pb-hd span:first-child{text-align:left}
+.pb-n{display:flex;align-items:center;gap:6px;font-weight:600;min-width:0;white-space:nowrap}.pb-n .avatar.sm{width:24px;height:24px;font-size:11px;flex:none}
 .pa-h{display:flex;justify-content:space-between;align-items:baseline;font-weight:700;font-size:15px;margin:14px 2px 8px}
 .pa-list{display:flex;flex-direction:column;gap:6px}
 .pa-row{display:flex;align-items:flex-start;gap:8px;background:var(--bg);border-radius:14px;padding:8px 8px 8px 10px;transition:opacity .2s}
@@ -1105,7 +1123,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796019044' || 0;
+const BUILD = +'1796020258' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1388,7 +1406,7 @@ const Store = {
   saveBalance(key, b){ state.meta.balances = { ...(state.meta.balances || {}), [key]: b }; render();
     if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { ['balances.' + key]: b }));
     ls.set('bf.meta', state.meta); return true; },
-  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; if(typeof b.flex !== 'boolean') delete b.flex; b.updatedAt = Date.now(); return b; },
+  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; if(typeof b.flex !== 'boolean') delete b.flex; if(!b.pause || !b.pause.until || !(b.pause.until > iso(today0()))) delete b.pause; b.updatedAt = Date.now(); return b; },
 
   /* --- local (secours) --- */
   startLocal(){
@@ -1718,6 +1736,7 @@ function viewHome(){
   <div class="grid two">
     <div class="col">
       ${jetTip(T, up)}
+      ${strategyCard()}
       ${planCard()}
       <section>
         <div class="card-h" style="padding:0 4px;margin:4px 0 8px"><h2>Prochaines échéances</h2><a class="link" href="#echeancier">Échéancier</a></div>
@@ -1890,7 +1909,7 @@ function viewProvisions(){
     const chip = s.status==='ready' ? '<span class="pill good">Prêt</span>' : s.status==='ok' ? '<span class="pill good">Dans les temps</span>' : s.status==='flex' ? `<span class="pill info">Enveloppe ${eur(s.saved,0)}</span>` : s.status==='late' ? `<span class="pill warn">−${eur(s.expected - s.saved,0)}</span>` : '<span class="pill info">En cours</span>';
     const push = Math.min(s.remaining, Math.max(s.needed, 0));
     return `<article class="card pcard">
-      <button class="pcard-h press" data-edit="${esc(l.id)}" style="text-align:left">${tile(l.cat)}<span class="grow"><div class="t">${esc(l.label)}${isFlex(l) ? '<span class="ttag">Souple</span>' : ''}</div>
+      <button class="pcard-h press" data-edit="${esc(l.id)}" style="text-align:left">${tile(l.cat)}<span class="grow"><div class="t">${esc(l.label)}${isFlex(l) ? '<span class="ttag">Souple</span>' : ''}${pauseTag(l)}</div>
         <div class="s muted small">${s.due? `${dueText(s.due)} · ${relDays(s.due)}` : 'Sans date'}</div></span>${chip}</button>
       <div><div class="prog ${s.status==='ready'?'good':''}"><span style="width:${s.pct*100}%"></span></div>
         <div class="prog-l" style="margin-top:7px"><span><b class="num">${eur(s.saved)}</b> sur ${eur(s.amount)}</span><span>${s.status==='ready'?'Réserve complète':`<b class="num">${eur(s.needed)}</b> / mois`}</span></div></div>
@@ -2274,7 +2293,7 @@ function planColumns(off = 0){
     // inc : rentrées · cur : dépenses courantes · bills : factures irrégulières qui tombent · prov : mise de côté (réserve) · extra : complément si la réserve ne suffit pas
     const r = { inc:[], cur:[], bills:[], prov:[], extra:[], late:[], save:[] }, done = depDone(per, c);
     act.forEach(l => {
-      const f = c.f(l); if(!(f > 0)) return;
+      const f = c.f(l) * pauseF(l, per.start); if(!(f > 0)) return;
       const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
       if(l.kind === 'income'){ const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
       if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }
@@ -2388,6 +2407,87 @@ function yearPlan(){
   });
   return (yearCache = { k, v: { months, sim } }).v;
 }
+/* ================= stratégie ================= */
+/** Levier appliqué sur une ligne : montant réduit (pct %) jusqu'à une date. */
+const pauseF = (l, d) => l.pause && l.pause.until && iso(d) < l.pause.until ? (+l.pause.pct || 0) / 100 : 1;
+const pauseTag = l => l.pause && l.pause.until > iso(today0()) ? `<span class="ttag">${+l.pause.pct ? `${l.pause.pct} %` : 'En pause'} jusqu'en ${lastMonth(l.pause.until).replace(/ \d+$/, '')}</span>` : '';
+const LEVERS = [
+  { id:'save', icon:'jar', title:'Mettre l’épargne en pause', pct:0, why:"L'argent reste dans la réserve, vous reprenez ensuite.",
+    pick: act => act.filter(l => l.kind === 'expense' && l.cat === 'epargne' && !lineHas(l, ['pension'])) },
+  { id:'soft', icon:'shirt', title:'Enveloppes souples à moitié', pct:50, why:'Vêtements, coiffeur, cadeaux : moitié moins le temps de passer le cap.',
+    pick: act => act.filter(l => l.kind === 'expense' && isProvision(l) && isFlex(l)) },
+  { id:'fun', icon:'star', title:'Loisirs et vacances −25 %', pct:75, why:'Un peu moins de sorties pendant quelques mois.',
+    pick: act => act.filter(l => l.kind === 'expense' && l.cat === 'loisirs' && !isProvision(l)) },
+];
+let stratCache = { k:'', v:null };
+/** Projection avec des leviers appliqués « pour voir » (sans rien enregistrer). */
+function simulate(changes){
+  const keep = state.lines, keepC = yearCache;
+  state.lines = keep.map(l => l.id in changes ? { ...l, pause: changes[l.id] } : l); yearCache = { k:'', v:null };
+  try { const Y = yearPlan(); return { short: shortOf(Y), year: sum(Y.months.slice(0, 12), m => m.tot) }; }
+  finally { state.lines = keep; yearCache = keepC; }
+}
+const shortOf = Y => sum(Object.values(Y.sim), a => Math.max(0, -Math.min(0, ...a.slice(0, 12).map(x => x.B))));
+function strategy(){
+  const Y = yearPlan(); if(stratCache.k === yearCache.k + (ls.get('bf.nolever', []) || []).join()) return stratCache.v;
+  const t = today0(), act = state.lines.filter(l => isActive(l)), M = Y.months.slice(0, 12);
+  const year = sum(M, m => m.tot), short = shortOf(Y);
+  const ord = M.slice(1).map(m => m.tot).sort((a, b) => a - b)[5] || 0;
+  const income = sum(act.filter(l => l.kind === 'income'), l => yearlyRaw(l) / 12);
+  const horizon = addMonths(t, 24);
+  const ends = act.filter(l => l.kind === 'expense' && l.end && parseDate(l.end) > t && parseDate(l.end) < horizon && yearlyRaw(l) / 12 >= 50).sort((a, b) => a.end < b.end ? -1 : 1);
+  const level = year < -0.5 ? 'crise' : short > 0.5 || ord < -0.5 ? 'tendu' : ord < income * 0.05 ? 'equilibre' : 'confortable';
+  // Fin de la période difficile : la fin du premier crédit, sinon dans 6 mois (12 en crise)
+  const untilD = ends[0] ? addMonths(parseDate(ends[0].end), 1) : addMonths(t, level === 'crise' ? 12 : 6);
+  const until = iso(new Date(untilD.getFullYear(), untilD.getMonth(), 1));
+  const months = Math.max(1, Math.round((parseDate(until) - t) / (30.44 * 864e5)));
+  const no = ls.get('bf.nolever', []) || [];
+  const applied = [], offers = [];
+  LEVERS.forEach(L => {
+    const lines = L.pick(act); if(!lines.length) return;
+    const on = lines.filter(l => l.pause && l.pause.until > iso(t));
+    const monthly = sum(lines, l => yearlyRaw(l) / 12 * (1 - L.pct / 100));
+    if(monthly < 10) return;
+    const x = { ...L, lines, monthly, gain: monthly * months, until: on[0] ? on[0].pause.until : until };
+    if(on.length) applied.push(x); else if(!no.includes(L.id) && (level === 'crise' || level === 'tendu')) offers.push(x);
+  });
+  offers.sort((a, b) => b.gain - a.gain);
+  const goal = level === 'crise' ? -year : short;
+  // Ce que couvrent les leviers déjà appliqués : projection sans eux, comparée à maintenant
+  let covered = 0;
+  if(applied.length){ const off = {}; applied.forEach(a => a.lines.forEach(l => { off[l.id] = null; })); const base = simulate(Object.fromEntries(Object.keys(off).map(k => [k, undefined])));
+    covered = level === 'crise' ? Math.max(0, year - base.year) : Math.max(0, base.short - short); }
+  const v = { level, year, short, ord, ends, until, months, applied, offers: offers.slice(0, 2), goal: goal + covered, covered };
+  stratCache = { k: yearCache.k + no.join(), v }; return v;
+}
+const lastMonth = u => { const d = addMonths(parseDate(u), -1); return `${MONTHS_L[d.getMonth()]} ${d.getFullYear()}`; };
+const LEVEL = { crise:{ t:'Crise', c:'bad', ph:'Redresser le budget' }, tendu:{ t:'Tendu', c:'warn', ph:'Passer le cap' }, equilibre:{ t:'Équilibré', c:'info', ph:'Construire un coussin' }, confortable:{ t:'Confortable', c:'good', ph:'Faire grandir' } };
+function strategyCard(){
+  if(!state.lines.length) return '';
+  const S = strategy(), L = LEVEL[S.level], untilTxt = lastMonth(S.until);
+  const pct = S.goal > 0.5 ? Math.min(100, S.covered / S.goal * 100) : 100;
+  const phases = S.level === 'tendu' || S.level === 'crise'
+    ? [{ t:L.ph, d:'Maintenant', on:true }, ...S.ends.slice(0, 2).map((l, i) => ({ t: i ? 'Faire grandir' : 'Reconstruire', d: (() => { const e = addMonths(parseDate(l.end), 1); return `${MONTHS[e.getMonth()]} ${e.getFullYear()}`; })(), s:`+${eur(yearlyRaw(l) / 12, 0)}/mois` }))]
+    : [{ t:L.ph, d:'Maintenant', on:true }];
+  const lever = (x, on) => `<div class="sl${on ? ' on' : ''}"><span class="sl-ic">${ic(x.icon, 2)}</span>
+      <div class="sl-b"><b>${x.title}</b><span>${on ? `Appliqué jusqu'en ${lastMonth(x.until).replace(/ \d+$/, '')}` : x.why}</span></div>
+      <div class="sl-a"><b class="num">+${eur(x.gain, 0)}</b>${on ? `<button class="link" data-act="lever-off" data-id="${x.id}">Annuler</button>` : `<button class="btn tint press sl-go" data-act="lever-on" data-id="${x.id}">Appliquer</button><button class="link sl-no" data-act="lever-no" data-id="${x.id}">Pas pour nous</button>`}</div></div>`;
+  const ok = S.goal > 0.5 && S.covered >= S.goal - 0.5;
+  return `<section class="card strat">
+    <div class="st-top"><span class="pill ${L.c}">${L.t}</span><h2>${L.ph}</h2>${S.level === 'tendu' || S.level === 'crise' ? `<span class="muted small">jusqu'en ${untilTxt}</span>` : ''}</div>
+    ${S.goal > 0.5 ? `<div class="st-goal"><div class="st-gl"><span>${ok ? 'Objectif atteint ✓' : `Objectif : trouver ${eur(S.goal, 0)}`}</span><b class="num">${eur(S.covered, 0)} / ${eur(S.goal, 0)}</b></div>
+      <div class="prog ${ok ? 'good' : ''}"><span style="width:${pct}%"></span></div></div>` : `<p class="muted small" style="margin:6px 0 0">${S.level === 'confortable' ? `Un mois ordinaire laisse environ ${eur(S.ord, 0)} : de quoi épargner plus ou avancer vos projets.` : 'Le budget tient. Gardez le surplus des bons mois dans la réserve.'}</p>`}
+    ${S.applied.map(x => lever(x, true)).join('')}${ok ? '' : S.offers.map(x => lever(x, false)).join('')}
+    ${phases.length > 1 ? `<div class="st-ph">${phases.map(p => `<div class="${p.on ? 'on' : ''}"><i></i><b>${p.t}</b><span>${p.d}${p.s ? ` · ${p.s}` : ''}</span></div>`).join('')}</div>` : ''}
+  </section>`;
+}
+async function applyLever(id, on){
+  const S = strategy(), x = [...S.applied, ...S.offers].find(v => v.id === id) || (() => { const L = LEVERS.find(v => v.id === id); return L && { ...L, lines: L.pick(state.lines.filter(l => isActive(l))), until: S.until }; })();
+  if(!x) return;
+  for(const l of x.lines){ const n = { ...l }; if(on) n.pause = { until: S.until, pct: x.pct }; else delete n.pause; await Store.save(n); }
+  toast(on ? `${x.title} : appliqué jusqu'en ${lastMonth(S.until)}` : `${x.title} : annulé`);
+  render();
+}
 const planName = c => c.key === 'common' || !c.uid ? c.title : `${esc(c.title)} · ${c.sub}`;
 const planAvatar = c => c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm plan-ic">${ic(c.icon || 'users', 2)}</span>`;
 /** Plan du mois en virements : chaque ligne = un virement à faire, avec son détail si on le touche. */
@@ -2448,7 +2548,10 @@ function planActionsHTML(P, off){
     </div>`).join('');
   const free = A.info.map(i => `<div class="pa-free${i.free < 0.5 ? ' zero' : ''}"><span>${i.uid ? esc(firstName(i.uid)) : 'Libre'}</span><b class="num">${eur(i.free, 0)}</b></div>`).join('');
   const warn = A.info.filter(i => i.short).map(i => `<div class="pa-warn">${i.uid ? `${esc(firstName(i.uid))} : ` : ''}prévoir <b class="num">${eur(-i.short.B, 0)}</b> d'épargne d'ici ${MONTHS_L[i.short.mo.month]}</div>`).join('');
-  return { html: `<div class="pa-h"><span>Virements</span>${off === 0 && A.rows.length ? `<span class="muted small">${nDone}/${A.rows.length} faits</span>` : ''}</div>
+  const base = `<div class="pa-base"><div class="pb-r pb-hd"><span></span><span>Rentrées</span><span>Factures</span><span>De côté</span></div>
+    ${P.cols.map(c => { const inn = c.inc + Math.max(0, c.pot); return `<div class="pb-r"><span class="pb-n">${c.key === 'common' ? `<span class="avatar sm plan-ic">${ic('users', 2)}</span>Commun` : `${c.uid ? avatar(c.uid, 'sm') : ''}${c.pro ? 'Pro' : 'Privé'}`}</span>
+      <b class="num in">${inn > 0.5 ? `+${eur(inn, 0)}` : '–'}</b><b class="num">${eur(c.toPay + c.late, 0)}</b><b class="num">${eur(c.toSet, 0)}</b></div>`; }).join('')}</div>`;
+  return { html: `${base}<div class="pa-h"><span>Virements</span>${off === 0 && A.rows.length ? `<span class="muted small">${nDone}/${A.rows.length} faits</span>` : ''}</div>
     <div class="pa-list">${rows || '<p class="muted small">Aucun virement à faire ce mois-ci.</p>'}</div>
     <div class="pa-h"><span>Libre à dépenser</span></div><div class="pa-frees">${free}</div>${warn}`, A };
 }
@@ -3356,6 +3459,7 @@ async function saveSheet(){
     who: hasPeople() && people().includes(s.who) ? s.who : '',
     createdAt: s.createdAt || Date.now() };
   if(parts) line.parts = parts;
+  if(s.pause) line.pause = s.pause;
   if(s.example) line.example = true;
   const isNew = s.isNew; closeSheet();
   if(await Store.save(line)) toast(isNew ? 'Ligne ajoutée' : 'Modifications enregistrées');
@@ -3469,6 +3573,9 @@ document.addEventListener('click', async e => {
     case 'undo': { const f = undoFn; undoFn = null; $('#toast').classList.remove('on', 'act'); if(f) await f(); return; }
     case 'reserve-add': openReserveAdd(); return;
     case 'reserve-save': return saveReserveAdd();
+    case 'lever-on': if(state.busy) return; state.busy = true; await applyLever(d.id, true); state.busy = false; return;
+    case 'lever-off': if(state.busy) return; state.busy = true; await applyLever(d.id, false); state.busy = false; return;
+    case 'lever-no': { const no = ls.get('bf.nolever', []) || []; if(!no.includes(d.id)) no.push(d.id); ls.set('bf.nolever', no); toast('Levier écarté : voici une autre piste'); render(); return; }
     case 'pa-done': { if(state.busy) return; const off = Math.max(-1, Math.min(3, state.planOff || 0)); if(off !== 0) return;
       const P = planColumns(off), c = P.cols.find(x => x.key === d.from);
       if(c && d.to === RES.key && c.prov > 0.5) d.col = c.key; else {
