@@ -93,6 +93,12 @@ service cloud.firestore {
         allow create, update: if isMember(hid) && validPayment(request.resource.data);
       }
 
+      // ---------- réalisé du mois : montant réel d'une ligne prévue, ou rentrée / dépense ajoutée ----------
+      match /actuals/{aid} {
+        allow read, delete: if isMember(hid);
+        allow create, update: if isMember(hid) && validActual(request.resource.data);
+      }
+
       // ---------- mises de côté du mois (« C'est fait ») ----------
       // Création seulement : une seconde mise de côté pour le même mois et le même compte est refusée.
       match /deposits/{did} {
@@ -142,6 +148,20 @@ service cloud.firestore {
       return sp is map && sp.keys().hasOnly(['mode', 'shares'])
         && sp.mode in ['equal', 'income', 'custom']
         && (!('shares' in sp) || (sp.shares is map && sp.shares.size() <= 6));
+    }
+
+    function validActual(a) {
+      return a.keys().hasOnly(['per', 'line', 'kind', 'label', 'amount', 'plan', 'date', 'who', 'by', 'at'])
+        && a.per is string && a.per.size() == 10
+        && (a.amount is int || a.amount is float) && a.amount >= 0 && a.amount < 10000000
+        && (!('plan' in a) || ((a.plan is int || a.plan is float) && a.plan >= 0 && a.plan < 10000000))
+        && (!('line' in a) || (a.line is string && a.line.size() > 0 && a.line.size() <= 60))
+        && (!('kind' in a) || a.kind in ['income', 'expense'])
+        && (!('label' in a) || (a.label is string && a.label.size() <= 60))
+        && (!('date' in a) || (a.date is string && a.date.size() == 10))
+        && (!('who' in a) || (a.who is string && a.who.size() <= 128))
+        && a.by == me()
+        && (a.at is int || a.at is float);
     }
 
     function validPayment(p) {

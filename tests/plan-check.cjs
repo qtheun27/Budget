@@ -5,7 +5,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
  await p.route(/gstatic\.com/, r=>r.abort()); await p.goto('http://localhost:8766/index.html'); await p.waitForSelector('#main'); await p.waitForTimeout(800);
  const res = await p.evaluate((D)=>{ F = F || { S:null }; state.hid='audit'; state.user={uid:D.household.members[0]}; state.meta={...state.meta, ...D.household}; state.payments={}; state.deposits={};
   const fails=[], ok={n:0}, base=D.lines;
-  const reset=()=>{ yearCache.k=''; modeCache.k=''; serreCache.k=''; };
+  const reset=()=>{ yearCache.k=''; modeCache.k=''; serreCache.k=''; rollCache.k=''; };
   const chk=(c,msg)=>{ ok.n++; if(!c) fails.push(msg); };
   const run=(label, lines, start)=>{ state.lines=lines; state.meta.start=start; reset();
     for(let off=0; off<=11; off++){ const MP=monthPlan(off), T=moisTotals(MP,'tout'), F=sum(MP.free,f=>f.free), tag=`${label} · ${MP.MI.key} · mois+${off}`;
@@ -72,6 +72,17 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
     for(const [p1,p2,c1,c2] of [[0,5000,1000,1000],[0,4321,733,1187],[1500,2500,0,950],[300,7000,1234,0],[0,5000,500,1500]]) run(`renforts ${p1}/${p2}/${c1}/${c2}`, base, {sav:0,debt:0,ps:{[a]:p1,[z]:p2},cl:{[a]:c1,[z]:c2}});
     run('filets gros', base, {sav:0,debt:0,ps:{[a]:20000,[z]:20000},cl:{[a]:3000,[z]:3000}}); }
   run('dette d\'une personne 800', base, {sav:0,debt:800,who:D.household.members[0]});
+  // réalisé : l'écart va dans la réserve ; une ligne variable prend la moyenne du réel dès 2 mois
+  { state.lines=base; state.actuals={}; const T0=Date.now()-5000; state.meta.start={sav:2000,debt:0,at:T0}; reset(); const s0=startPoint().sav, per=iso(budgetPeriod(0).start);
+    state.actuals={a1:{id:'a1',per,line:'zz',kind:'expense',amount:150,plan:100,by:'x',at:T0+1}, a2:{id:'a2',per,kind:'income',label:'Prime',amount:80,plan:0,by:'x',at:T0+2}}; reset();
+    chk(Math.abs(startPoint().sav-(s0-50+80))<0.01, `réalisé : la réserve devrait passer de ${s0} à ${s0+30}, pas ${startPoint().sav}`);
+    state.meta.start={sav:2000,debt:0,at:T0+10}; reset(); chk(Math.abs(startPoint().sav-2000)<0.01, 'réalisé encodé avant la déclaration de la réserve compté deux fois');
+    const v=base.find(l=>l.kind==='expense' && l.freq==='monthly' && isActive(l));
+    if(v){ const lines=base.map(l=>l.id===v.id?{...l,variable:true}:l); state.lines=lines; state.meta.start={sav:2000,debt:0,at:T0};
+      state.actuals={b1:{id:'b1',per:'2026-01-01',line:v.id,kind:'expense',amount:120,plan:100,by:'x',at:2}, b2:{id:'b2',per:'2026-02-01',line:v.id,kind:'expense',amount:140,plan:100,by:'x',at:3}}; reset();
+      const amt=sum(planColumns(1).cols, c=>sum(c.r.cur.filter(x=>x.l.id===v.id),x=>x.a)), base1=(()=>{ state.actuals={}; reset(); return sum(planColumns(1).cols, c=>sum(c.r.cur.filter(x=>x.l.id===v.id),x=>x.a)); })();
+      chk(Math.abs(amt-base1*1.3)<0.05, `ligne variable : moyenne du réel non appliquée (${amt} au lieu de ${base1*1.3})`); }
+    state.lines=base; state.actuals={}; state.meta.start=null; reset(); }
   // garder chaque ligne : le reste baisse exactement de son montant mensuel (quand il n'y a pas d'alerte)
   state.lines=base; state.meta.start=null; reset(); const MP0=monthPlan(0);
   if(MP0.MI.key==='serre'){ const r0=moisTotals(MP0,'tout').rest;
