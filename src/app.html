@@ -423,6 +423,9 @@ button.row:hover{background:var(--fill2)}
 .y-card.hard .y-mo b,.y-card.hard .y-mo small{color:var(--orange)}.y-card.short .y-mo b{color:var(--red)}.y-card.hard{border:1.5px solid color-mix(in srgb,var(--orange) 45%,transparent)}.y-card.short{border:1.5px solid rgba(224,64,63,.45)}
 .y-note{font-size:13px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.y-note .bad{color:var(--red);font-weight:650}
 .nets-p{border-top:.5px solid var(--sep);padding-top:12px;margin-top:4px}.nets-who{display:flex;align-items:center;gap:8px;font-size:15px}
+.ys{display:flex;flex-direction:column;gap:12px;margin-top:14px}.ys-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ys-k div{display:flex;flex-direction:column;gap:2px;min-width:0}.ys-k span{font-size:12.5px;color:var(--fg2)}.ys-k b{font-size:19px}.ys-k b.in{color:var(--green)}.ys-k small{font-size:11.5px;color:var(--fg2)}
+@media(max-width:420px){.ys-k{grid-template-columns:1fr 1fr}}
+.ys-prop{display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);border-radius:14px;padding:12px}.ys-prop.off{background:var(--fill)}.ys-prop svg{width:20px;height:20px;flex:none;color:var(--green);margin-top:2px}.ys-prop.off svg{color:var(--fg2)}.ys-prop p{margin:4px 0 8px;font-size:14px;line-height:1.4}.ys-prop .btn{height:36px;padding:0 14px;font-size:14px}
 .y-mv{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;margin-top:-2px}.y-take{color:var(--orange);font-weight:600}.y-give{color:var(--green);font-weight:600}
 .y-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.y-tiles .m-tile{min-height:0;padding:7px 8px;border-radius:11px}.y-tiles .m-tile b{font-size:15px;letter-spacing:-.01em}.y-tiles .m-tl{font-size:11px;gap:4px}.y-tiles .m-tl i{width:7px;height:7px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
 .y-row.hard .y-mo b{color:var(--orange)}.y-row.short .y-mo b{color:var(--red)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
@@ -1940,6 +1943,25 @@ function viewBudget(){
   ${lines.length===0?`<div class="card empty"><h2>Aucun ${k==='expense'?'poste de dépense':'revenu'}</h2><p>Ajoute-en un pour l'intégrer au budget.</p><button class="btn primary press" data-act="new" data-kind="${k}">${ic('plus',2.4)}Ajouter</button></div>`:''}`}`;
 }
 
+/** Bilan de l'année : le reste total, la réserve en fin d'année (ce qu'il faut garder pour l'an prochain et ce qui est libre),
+ *  et une proposition d'affecter le libre à un projet long terme. */
+function yearSummary(){
+  const MI = modeInfo(), R = yearRows(), SQ = serreSeq(0), last = R[11];
+  const restY = sum(R, r => Math.max(0, r.rest)), Bend = Math.max(0, SQ.hs[11].B);
+  let cum = 0, need = 0; for(let j = 12; j < Math.min(SQ.rh.length, 24); j++){ cum += SQ.rh[j]; need = Math.max(need, -cum); }
+  const keepN = Math.min(Bend, need), free = Math.max(0, Bend - keepN);
+  const end = `${MONTHS_L[last.month]} ${last.year}`;
+  const prop = free >= 60
+    ? `<div class="ys-prop">${ic('star', 2)}<div><b>Projet long terme</b><p>${eur(free, 0)} de la réserve ne seront pas nécessaires l'an prochain. Vous pouvez les placer dès maintenant, en une fois, sur un projet : épargne-pension, apport pour un bien, placement à long terme.${MI.key === 'serre' ? ' Pendant les mois en Serré, la ligne sera en pause, sauf si vous la gardez.' : ''}</p>
+        <button class="btn tint press" data-act="prop-add" data-label="Projet long terme" data-amt="${Math.floor(free / 10) * 10}" data-freq="once" data-due="${iso(today0())}">Placer ${eur(Math.floor(free / 10) * 10, 0)} sur un projet</button></div></div>`
+    : `<div class="ys-prop off">${ic('star', 2)}<div><b>Projet long terme</b><p>Pas encore de surplus cette année : toute la réserve sert aux mois lourds${need > 0.5 ? " de l'an prochain" : ''}.${restY > 0.5 ? ` Si vous n'avez pas besoin de tout le reste (${eur(restY / 12, 0)} par mois en moyenne), vous pouvez en mettre une partie sur un projet.` : ''}</p>
+        ${restY >= 120 ? `<button class="btn gray press" data-act="prop-add" data-label="Projet long terme" data-amt="${Math.floor(restY / 12 / 2 / 5) * 5}">Créer un projet</button>` : ''}</div></div>`;
+  return `<section class="card ys"><div class="card-h"><h2>L'année en résumé</h2></div>
+    <div class="ys-k"><div><span>Reste sur l'année</span><b class="num">${eur(restY, 0)}</b><small>${eur(restY / 12, 0)} par mois en moyenne</small></div>
+      <div><span>Réserve fin ${end}</span><b class="num">${eur(Bend, 0)}</b><small>${keepN > 0.5 ? `dont ${eur(keepN, 0)} pour l'an prochain` : 'rien à garder pour l\'an prochain'}</small></div>
+      <div><span>Libre pour un projet</span><b class="num in">${eur(free, 0)}</b><small>la réserve en trop</small></div></div>
+    ${prop}</section>`;
+}
 /** Les 12 mois du plan (mêmes calculs que Mon mois). */
 function yearRows(){
   const SQ = serreSeq(0);
@@ -2044,7 +2066,7 @@ function viewTimeline(){
     </section>
     ${yearMonths()}
   </div>
-  ${forecastCard()}
+  ${yearSummary()}
   ${recapStrip()}`}`;
 }
 
@@ -4453,7 +4475,7 @@ document.addEventListener('click', async e => {
     case 'start-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)); const sv = { sav: v('#st-sav'), debt: v('#st-debt'), at: Date.now() }; const w = $('#st-who')?.value; if(w) sv.who = w;
       const old = state.meta.start || {}; if(old.ps) sv.ps = old.ps; if(old.cl) sv.cl = old.cl;   // les renforts se règlent dans leur propre fiche
       state.startOpen = false; closeSheet(); await Store.saveStart(sv); toast(sv.sav || sv.debt ? 'Enregistré : le plan est adapté' : 'Épargne et dettes effacées'); return; }
-    case 'prop-add': { openSheet(null, 'expense'); Object.assign(sheet, { label: d.label, amountStr: String(d.amt), cat: 'epargne', catTouched: true }); $('#sheet').innerHTML = sheetHTML(false); bindSheet(); return; }
+    case 'prop-add': { openSheet(null, 'expense'); Object.assign(sheet, { label: d.label, amountStr: String(d.amt), cat: 'epargne', catTouched: true, ...(d.freq ? { freq: d.freq } : {}), ...(d.due ? { due: d.due } : {}) }); $('#sheet').innerHTML = sheetHTML(false); bindSheet(); return; }
     case 'guide-ok': ls.set('bf.guide', true); render(); return;
     case 'lever-on': if(state.busy) return; state.busy = true; await applyLever(d.id, true); state.busy = false; return;
     case 'lever-off': if(state.busy) return; state.busy = true; await applyLever(d.id, false); state.busy = false; return;
