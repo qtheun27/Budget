@@ -1217,7 +1217,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796111535' || 0;
+const BUILD = +'1796112475' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2675,6 +2675,10 @@ const isEnv = () => false;
 const isEnvie = l => l.kind === 'expense' && l.cat !== 'epargne' && isFlex(l);
 const canKeep = l => l.kind === 'expense' && (l.cat === 'epargne' || isEnvie(l));
 function personShares(){ const pc = potCommun(); const P = people(); const o = {}; P.forEach(u => { const r = pc && pc.rows.find(x => x.uid === u); o[u] = r ? r.pct : 1 / Math.max(1, P.length); }); return o; }
+/** Ce que le compte pro de chacun paie déjà pour le commun (par mois). */
+function potPaid(){ const pc = potCommun(), o = {}; (pc ? pc.rows : []).forEach(r => { o[r.uid] = r.paidCommon || 0; }); return o; }
+/** Part du résultat du compte commun qui revient à u : sa part de la règle, en tenant compte de ce que son pro paie déjà. */
+const comShare = (pct, paid, u, net) => { const P = Object.values(paid).reduce((a, b) => a + b, 0); return pct[u] * (net - P) + (paid[u] || 0); };
 const engineKey = () => [today0().toDateString(), JSON.stringify(state.meta.start || {}), JSON.stringify(state.meta.split || {}), people().join(),
   state.lines.map(l => `${l.id}:${l.amount}:${l.freq}:${l.due}:${l.end}:${l.keep}:${l.flex}:${l.who}:${l.pro}:${l.cat}:${l.payer}:${l.kind}:${JSON.stringify(l.parts || '')}:${l.updatedAt || ''}`).join()].join('|');
 let modeCache = { k:'', v:null }, serreCache = { k:'', v:null }, seqStore = { base:'', map:{} };
@@ -2698,11 +2702,11 @@ function engineSeq(zero, N){
   const base = engineKey(); if(seqStore.base !== base) seqStore = { base, map:{} };
   N = Math.max(N, 2 * H_SERRE + 1);   // on regarde aussi l'année suivante, pour ne jamais vider la réserve avant ses mois durs
   const key = `${zero}|${N}`; if(seqStore.map[key]) return seqStore.map[key];
-  const multi = people().length >= 2, pct = personShares(), persons = multi ? people() : ['all'], st = startPoint();
+  const multi = people().length >= 2, pct = personShares(), paid = potPaid(), persons = multi ? people() : ['all'], st = startPoint();
   const owner = c => multi ? c.uid : 'all', part = u => multi ? pct[u] : 1;   // le reste suit la même règle que le compte commun
   const R = [], cols = [];
   for(let o = 0; o < N; o++){ const sc = cashCols(planColumns(o), zero), r = {}; persons.forEach(u => r[u] = 0);
-    sc.forEach(x => { if(x.c.key === 'common' && multi) persons.forEach(u => r[u] += x.net * pct[u]); else r[owner(x.c)] += x.net; });
+    sc.forEach(x => { if(x.c.key === 'common' && multi) persons.forEach(u => r[u] += comShare(pct, paid, u, x.net)); else r[owner(x.c)] += x.net; });
     R.push(r); cols.push(sc); }
   const raw = R.map(x => persons.reduce((a, u) => a + x[u], 0)), rh = raw.slice();
   // Dette : remboursée d'abord ; ce qui ne passe pas ce mois-ci, le mois suivant.
@@ -2761,7 +2765,7 @@ function monthPlan(off = 0){
   off = Math.max(0, off);
   const MI = modeInfo(), zero = MI.key === 'serre', P = planColumns(off), multi = people().length >= 2, st = MI.st;
   const nm = c => c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)} ${c.pro ? 'pro' : 'privé'}` : (c.pro ? 'Pro' : 'Privé');
-  const pct = personShares(), persons = multi ? people() : ['all'];
+  const pct = personShares(), paid = potPaid(), persons = multi ? people() : ['all'];
   const owner = c => multi ? c.uid : 'all';
   const SQ = engineSeq(zero, off + H_SERRE + 1), cols0 = SQ.cols[off], out = {}, warn = [];
   const bills = [];   // factures à date de ce mois (obligatoires, et envies comptées)
@@ -2775,13 +2779,15 @@ function monthPlan(off = 0){
   const pvOf = u => P.cols.find(c => (multi ? c.uid === u : true) && !c.pro && c.key !== 'common') || P.cols[0];
   const NET = x => zero ? x.net : x.netL;     // Serré : les factures sortent du compte ; Équilibré : les provisions vont à la réserve
   const common = byKey.common, cc = cols0.find(x => x.c.key === 'common');
-  if(common && multi && cc && NET(cc) < -0.5) persons.forEach(u => { const pv = P.cols.find(c => c.uid === u && !c.pro); if(pv) add(pv, common, -NET(cc) * pct[u], u, [{ t:'Ta part des dépenses communes', a: -NET(cc) * pct[u] }]); });
+  if(common && multi && cc) persons.forEach(u => { const pv = P.cols.find(c => c.uid === u && !c.pro); if(!pv) return; const v = -comShare(pct, paid, u, NET(cc));
+    const d = [{ t:'Ta part des dépenses communes', a: v + (paid[u] || 0) }, ...(paid[u] > 0.5 ? [{ t:'Moins ce que ton compte pro paie déjà pour la maison', a: -paid[u] }] : [])];
+    if(v > 0.5) add(pv, common, v, u, d); else if(v < -0.5) add(common, pv, -v, u, d.map(x => ({ ...x, a: -x.a }))); });
   cols0.filter(x => x.c.pro && NET(x) < -0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro) || P.cols.find(c => !c.pro && c.key !== 'common'); if(pv) add(pv, x.c, -NET(x), x.c.uid, [{ t:'Pour couvrir le compte pro', a:-NET(x) }]); });
   cols0.filter(x => x.c.pro && NET(x) > 0.5).forEach(x => { const pv = P.cols.find(c => c.uid === x.c.uid && !c.pro); if(pv) add(x.c, pv, NET(x), x.c.uid, [{ t:'Ce que le pro te verse', a:NET(x) }]); });
   // ce que chaque personne met de côté pour les mois suivants (ou reprend), en plus des provisions en Équilibré
   const cushion = {}; persons.forEach(u => { const o = out[u];
     if(zero) cushion[u] = o.flow;
-    else { const rL = cols0.reduce((a, x) => a + (x.c.key === 'common' && multi ? NET(x) * pct[u] : owner(x.c) === u ? NET(x) : 0), 0); cushion[u] = rL - o.debtNow - o.free; } });
+    else { const rL = cols0.reduce((a, x) => a + (x.c.key === 'common' && multi ? comShare(pct, paid, u, NET(x)) : owner(x.c) === u ? NET(x) : 0), 0); cushion[u] = rL - o.debtNow - o.free; } });
   { const pos = persons.filter(u => cushion[u] > 0.5), neg = persons.filter(u => cushion[u] < -0.5);
     pos.forEach(a => neg.forEach(b => { const m = Math.min(cushion[a], -cushion[b]); if(m < 0.5) return;
       add(pvOf(a), pvOf(b), m, a, [{ t: multi ? `Pour aider ${firstName(b)} ce mois-ci` : 'Aide ce mois-ci', a: m }]); cushion[a] -= m; cushion[b] += m; })); }
@@ -3379,7 +3385,8 @@ function potCommun(){
   const sp = state.meta.split || { mode:'equal' }, mode = SPLIT_MODES[sp.mode] ? sp.mode : 'equal';
   const act = state.lines.filter(l => isActive(l)), mine = u => act.filter(l => whoOf(l) === u);
   const proOwners = P.filter(u => mine(u).some(l => l.kind === 'income' && proPart(l) > 0)), single = proOwners.length === 1 ? proOwners[0] : null;
-  const viaPro = l => fromPro(l) && (whoOf(l) || single);                 // payée en entier par un compte pro
+  // payée en entier par un compte pro : ligne mixte payée par le pro, ou facture commune marquée pro (même à 100 %)
+  const viaPro = l => (fromPro(l) && (whoOf(l) || single)) || (!whoOf(l) && proPart(l) >= 1 && !!single);
   const common = act.filter(l => !whoOf(l));
   // Coût commun : part privée des dépenses communes, et facture entière des dépenses communes mixtes payées par un compte pro
   const commonCost = l => viaPro(l) ? yearlyRaw(l) / 12 : privMonthly(l);
@@ -3392,14 +3399,17 @@ function potCommun(){
     const persOut = sum(mine(u).filter(l => l.kind === 'expense' && !viaPro(l)), privMonthly);   // le privé payé par le pro sort du compte pro
     const PL = proLines(u);
     const proIn = sum(PL.filter(l => l.kind === 'income'), l => m(l) * proPart(l));
-    const proCash = sum(PL.filter(l => l.kind === 'expense'), l => m(l) * (viaPro(l) ? 1 : proPart(l)));   // ce qui sort du compte pro
+    // ce que le pro dépense POUR l'activité : la part pro de ses lignes ; une facture commune qu'il paie compte en entier (rendue plus bas comme participation au commun)
+    const proCash = sum(PL.filter(l => l.kind === 'expense'), l => m(l) * (viaPro(l) && !whoOf(l) ? 1 : proPart(l)));
     const R = proIn - sum(PL.filter(l => l.kind === 'expense'), l => m(l) * proPart(l));               // résultat fiscal
     const taxInLines = PL.some(l => l.kind === 'expense' && lineHas(l, TAX_KW));
     const hasCotis = PL.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
     const tax = taxInLines || R <= 0 ? 0 : (hasCotis ? R * 0.4 : R * 0.205 + R * 0.795 * 0.4);
     const paidCommon = sum(common.filter(l => l.kind === 'expense' && viaPro(l) && single === u), l => yearlyRaw(l) / 12);   // factures communes payées en entier par son compte pro
     const pro = proIn ? proIn - proCash - tax : -proCash;
-    return { uid:u, inc, persOut, R, pro, tax, taxInLines, paidCommon, avail: inc + pro + paidCommon };
+    // impôts personnels (VAI, impôt…) : déduits pour chacun, comme ceux de l'activité
+    const persTax = sum(mine(u).filter(l => l.kind === 'expense' && l.cat === 'impots' && proPart(l) < 1), l => m(l) * (1 - proPart(l)));
+    return { uid:u, inc, persOut, R, pro, tax, taxInLines, paidCommon, persTax, avail: inc + pro + paidCommon - persTax };
   };
   const rows = P.map(row), tot = sum(rows, r => Math.max(0, r.avail));
   let w;
