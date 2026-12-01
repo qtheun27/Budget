@@ -443,6 +443,9 @@ button.row:hover{background:var(--fill2)}
 .nets-p{border-top:.5px solid var(--sep);padding-top:12px;margin-top:4px}.nets-who{display:flex;align-items:center;gap:8px;font-size:15px}
 .ys{display:flex;flex-direction:column;gap:12px;margin-top:14px}.ys-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ys-k div{display:flex;flex-direction:column;gap:2px;min-width:0}.ys-k span{font-size:12.5px;color:var(--fg2)}.ys-k b{font-size:19px}.ys-k b.in{color:var(--green)}.ys-k small{font-size:11.5px;color:var(--fg2)}
 @media(max-width:420px){.ys-k{grid-template-columns:1fr 1fr}}
+.ys-k4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.ys-k4 div{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 10px;border-radius:12px;background:var(--fill)}.ys-k4 span{font-size:12px;color:var(--fg2)}.ys-k4 b{font-size:17px}.ys-k4 small{font-size:11px;color:var(--fg2)}
+@media(max-width:420px){.ys-k4{grid-template-columns:1fr 1fr}}
+.ys-l{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.ys-l .bad{color:var(--red)}
 .ys-prop{display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);border-radius:14px;padding:12px}.ys-prop.off{background:var(--fill)}.ys-prop svg{width:20px;height:20px;flex:none;color:var(--green);margin-top:2px}.ys-prop.off svg{color:var(--fg2)}.ys-prop p{margin:4px 0 8px;font-size:14px;line-height:1.4}.ys-prop .btn{height:36px;padding:0 14px;font-size:14px}
 .y-mv{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;margin-top:-2px}.y-take{color:var(--orange);font-weight:600}.y-give{color:var(--green);font-weight:600}
 .y-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.y-tiles .m-tile{min-height:0;padding:7px 8px;border-radius:11px}.y-tiles .m-tile b{font-size:15px;letter-spacing:-.01em}.y-tiles .m-tl{font-size:11px;gap:4px}.y-tiles .m-tl i{width:7px;height:7px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
@@ -1253,7 +1256,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796158814' || 0;
+const BUILD = +'1796159639' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1975,10 +1978,31 @@ function yearSummary(){
         <button class="btn tint press" data-act="sd-place" data-amt="${freeR}">J'ai placé ${eur(freeR, 0)} sur un projet</button></div></div>`
     : `<div class="ys-prop off">${ic('star', 2)}<div><b>Projet long terme</b><p>Pas de réserve en trop : elle sert aux mois lourds des deux prochaines années et à garder 3 mois de charges de sécurité.${restY > 0.5 ? ` Si vous n'avez pas besoin de tout le reste (${eur(restY / 12, 0)} par mois en moyenne), vous pouvez en mettre une partie sur un projet.` : ''}</p>
         ${restY >= 120 ? `<button class="btn gray press" data-act="prop-add" data-label="Projet long terme" data-amt="${Math.floor(restY / 12 / 2 / 5) * 5}">Créer un projet</button>` : ''}</div></div>`;
-  return `<section class="card ys"><div class="card-h"><h2>L'année en résumé</h2></div>
-    <div class="ys-k"><div><span>Reste sur l'année</span><b class="num">${eur(restY, 0)}</b><small>${eur(restY / 12, 0)} par mois en moyenne</small></div>
-      <div><span>Réserve fin ${end}</span><b class="num">${eur(Bend, 0)}</b><small>prévue en suivant le plan</small></div>
-      <div><span>Libre pour un projet</span><b class="num in">${eur(freeR, 0)}</b><small>mois lourds et 3 mois de sécurité gardés</small></div></div>
+  // les 4 chiffres de l'année (somme des 12 mois, mêmes chiffres que les cartes « Mois par mois »)
+  const tot = k => sum(R, r => r.T[k]), multi = people().length >= 2, nmU = u => multi && u !== 'all' ? ` ${firstName(u)}` : '';
+  const mlist = A => A.join(', ').replace(/, ([^,]*)$/, ' et $1');
+  const segs = []; MI.path.forEach(p => { const l = segs[segs.length - 1]; if(l && l.key === p.key) l.to = p; else segs.push({ key:p.key, from:p, to:p }); });
+  const modesTxt = segs.length === 1 ? `${MODES[segs[0].key].label} toute l'année` : segs.map((g, i) => `${MODES[g.key].label} ${g.from === g.to ? `en ${MONTHS_L[g.from.month]}` : `${deN(MONTHS_L[g.from.month])} à ${MONTHS_L[g.to.month]}`}`).join(', puis ');
+  const heavy = R.filter(r => r.heavy), short = R.filter(r => r.short);
+  const card = {}, persIn = {}, persBack = {}; R.forEach(r => { Object.entries(r.MP.out).forEach(([u, o]) => { if(o.cardIn > 0.5) card[u] = (card[u] || 0) + o.cardIn; });
+    r.MP.transfers.forEach(t => { if(t.from.ext === 'ep') persIn[t.from.uid || 'all'] = (persIn[t.from.uid || 'all'] || 0) + t.a; if(t.to.ext === 'ep') persBack[t.to.uid || 'all'] = (persBack[t.to.uid || 'all'] || 0) + t.a; }); });
+  const savesY = sum(R, r => sum(r.MP.accounts, a => sum(a.saves || [], x => x.a)));
+  const Bs = R.map((r, i) => ({ v: SQ.hs[i].B, r })), hi = Bs.reduce((a, b) => b.v > a.v ? b : a), lo = Bs.reduce((a, b) => b.v < a.v ? b : a);
+  const bills = R.flatMap(r => r.big.map(b => ({ ...b, mo: r.month }))).sort((a, b) => b.a - a.a).slice(0, 3);
+  const ren = [...Object.entries(card).map(([u, a]) => `carte${nmU(u)} ${eur(a, 0)}`), ...Object.entries(persIn).map(([u, a]) => `épargne${nmU(u)} ${eur(a, 0)} (${eur(persBack[u] || 0, 0)} remboursés dans l'année)`)];
+  const li = (t, v) => `<li><b>${t}</b> : ${v}</li>`;
+  return `<section class="card ys"><div class="card-h"><h2>L'année en résumé</h2><span class="muted small">${MONTHS_L[R[0].month]} ${R[0].year} à ${end}</span></div>
+    <div class="ys-k4">${[['Rentrées', tot('inc'), sum(R, r => r.fromRes + r.nets) > 0.5 ? `dont ${eur(sum(R, r => r.fromRes + r.nets), 0)} repris ${sum(R, r => r.nets) > 0.5 ? '(réserve, renforts)' : 'à la réserve'}` : ''], ['À payer', tot('pay'), ''], ['Réserve', tot('side'), ''], ['Reste', restY, `${eur(restY / 12, 0)} par mois`]].map(([t, v, sub]) => `<div><span>${t}</span><b class="num">${eur(v, 0)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>
+    <ul class="ys-l">
+      ${li('Modes', modesTxt)}
+      ${li('Mois lourds', heavy.length ? mlist(heavy.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`)) : 'aucun')}
+      ${short.length ? `<li class="bad"><b>Ça ne passe pas</b> : ${mlist(short.map(r => `${MONTHS_L[r.month]} (−${eur(-r.rest, 0)})`))}</li>` : ''}
+      ${li('Renforts', ren.length ? mlist(ren) : 'pas besoin')}
+      ${li('Épargne versée', savesY > 0.5 ? `${eur(savesY, 0)} sur l'année` : 'aucune')}
+      ${li('Réserve', `au plus haut ${eur(Math.max(0, hi.v), 0)} en ${MONTHS_L[hi.r.month]}, au plus bas ${lo.v < -0.5 ? `−${eur(-lo.v, 0)}` : eur(Math.max(0, lo.v), 0)} en ${MONTHS_L[lo.r.month]}, ${eur(Bend, 0)} en fin d'année`)}
+      ${bills.length ? li('Plus grosses factures', mlist(bills.map(b => `${esc(b.l.label)} ${eur(b.a, 0)} en ${MONTHS_L[b.mo]}`))) : ''}
+      ${li('Libre pour un projet', `${eur(freeR, 0)} (mois lourds et 3 mois de sécurité gardés)`)}
+    </ul>
     ${prop}</section>`;
 }
 /** Les 12 mois du plan (mêmes calculs que Mon mois). */
@@ -2081,12 +2105,12 @@ function viewTimeline(){
         ${tl.map((x,i)=>`<button class="bar${rowOf(x)?.heavy ? ' peak' : rowOf(x)?.short ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
           <span class="pair"><i class="inc" style="height:${Math.max(3, x.inc/max*165)}px"></i><i style="height:${Math.max(3, x.out/max*165)}px"></i></span><span>${MSHORT[x.start.getMonth()]}</span></button>`).join('')}
       </div></div>
-      <p class="muted small" style="margin:0"><b style="color:var(--orange)">Mois lourds</b> : la réserve du mois précédent et les renforts paient une partie des dépenses pour s'en sortir.</p>
+      <p class="muted small" style="margin:0"><b style="color:var(--orange)">Mois lourds</b> : la réserve du mois précédent et les renforts (d'abord la carte de crédit, remboursée le mois suivant, puis l'épargne perso de chacun, remboursée par le foyer dès que possible) paient une partie des dépenses pour s'en sortir.</p>
     </section>
     ${yearMonths()}
   </div>
   ${yearSummary()}
-  ${recapStrip()}`}`;
+`}`;
 }
 
 function viewProvisions(){
