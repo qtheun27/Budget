@@ -3019,6 +3019,11 @@ function monthPlan(off = 0){
     const inc = c.inc + tin, cardDue = c.key === pvOf(owner(c)).key && !c.pro && c.key !== 'common' ? (out[owner(c)]?.cardDue || 0) : 0;
     const pay = (zero ? x.pay : x.payL) + debtHere + cardDue + sum(tout.filter(t => !isExt(t.to)), t => t.a), side = x.side0 + sum(tout.filter(t => isExt(t.to)), t => t.a);
     return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side, cur:x.cur, bills: zero ? x.bills : [], billsRes: zero ? [] : x.bills, saves:x.saves, debt:debtHere, cardDue }; });
+  // Jamais deux virements en sens inverse entre les mêmes comptes le même mois : on ne garde que la différence.
+  tr.slice().forEach(t => { const b = tr.find(x => x !== t && x.from.key === t.to.key && x.to.key === t.from.key); if(!b || !tr.includes(t)) return;
+    const m = Math.min(t.a, b.a), [big, small] = t.a >= b.a ? [t, b] : [b, t];
+    big.a -= m; big.det.push({ t: `Moins ce que ${accLabel(small.from, multi)} verse dans l'autre sens`, a: -m });
+    tr.splice(tr.indexOf(small), 1); if(big.a < 1) tr.splice(tr.indexOf(big), 1); });
   // Les virements sont arrondis à l'euro. L'écart d'arrondi (quelques euros au plus) est absorbé pour que chaque compte tombe juste :
   // le commun et le pro finissent à 0 (via le virement d'une personne), le privé finit exactement sur son libre (via la réserve ou l'épargne perso).
   { const target = {}; persons.forEach(u => { const k = pvOf(u).key; target[k] = (target[k] || 0) + out[u].free; });
@@ -3315,24 +3320,62 @@ function realOf(off){
   return { per: PI.per, rows, extras: A.extras, gap: sum(all, actualGap), n: all.length };
 }
 /** Le plan d'actions du mois, dans l'ordre des dates. */
+/** Trésorerie du mois, compte par compte : quand l'argent arrive (rentrées datées, virements reçus) et quand il doit partir
+ *  (factures et charges datées ; les dépenses courantes sans date sont réparties sur le mois). Chaque virement est découpé et daté
+ *  au plus tôt, sans jamais faire passer le compte sous zéro, ni maintenant ni pour une facture à venir. */
+function scheduleTransfers(MP){
+  const per = MP.P.per, ms = per.start, me = per.end, zero = MP.MI.key === 'serre';
+  const occD = l => { const o = validDate(l.due) && l.freq !== 'weekly' ? occurrences(l, ms, me) : null; return o && o.length ? o : null; };
+  const spread = a => [1, 8, 15, 22].map(dd => ({ d: new Date(ms.getFullYear(), ms.getMonth(), dd), a: -a / 4 }));
+  const ev = {};   // compte → [{ d, a }] : + rentrée, − sortie
+  const push = (k, d, a) => { (ev[k] = ev[k] || []).push({ d, a }); };
+  MP.P.cols.forEach(c => c.r.inc.forEach(x => { if(x.d){ push(c.key, x.d, x.a); return; } const o = occD(x.l); if(o) o.forEach(d => push(c.key, d, x.a / o.length)); else push(c.key, ms, x.a); }));
+  MP.accounts.forEach(a => { const k = a.key;
+    (a.cur || []).forEach(x => { const o = occD(x.l); if(o) o.forEach(d => push(k, d, -x.a / o.length)); else spread(x.a).forEach(e => push(k, e.d, e.a)); });
+    (zero ? a.bills || [] : []).forEach(b => push(k, b.d, -b.a));
+    (a.saves || []).forEach(x => { const o = occD(x.l); push(k, o ? o[0] : ms, -x.a); });
+    if(a.debt > 0.5) push(k, ms, -a.debt); if(a.cardDue > 0.5) push(k, ms, -a.cardDue); });
+  const order = c => c.pro ? 0 : c.key === 'common' ? 2 : isExt(c) ? -1 : 1;   // le pro d'abord, puis les privés, puis le commun
+  const prio = t => t.to.key === 'common' ? 0 : !isExt(t.to) ? 1 : t.to.key === RES.key ? 3 : 2;
+  const out = [];
+  // les virements depuis la réserve, la carte ou l'épargne perso arrivent dès le début du mois (là où on en a besoin)
+  MP.transfers.filter(t => isExt(t.from)).forEach(t => { out.push({ t, d: ms, a: t.a }); push(t.to.key, ms, t.a); });
+  // un compte est planifié une fois connus tous les virements qu'il reçoit (ex. le pro après le privé qui le couvre)
+  const pending = MP.transfers.filter(t => !isExt(t.from)).map(t => t.from).filter((c, i, A) => A.findIndex(x => x.key === c.key) === i).sort((a, b) => order(a) - order(b)), senders = [];
+  while(pending.length){ const i = pending.findIndex(c => !MP.transfers.some(t => t.to.key === c.key && pending.some(p => p.key === t.from.key && p.key !== c.key))); senders.push(pending.splice(i < 0 ? 0 : i, 1)[0]); }
+  senders.forEach(c => {
+    const E = (ev[c.key] || []).slice().sort((x, y) => x.d - y.d), days = [...new Set(E.map(e => +e.d))].sort((x, y) => x - y);
+    const sent = [];   // envois déjà prévus { d, a }
+    const slackFrom = d0 => { let cum = 0, mn = Infinity; const D = [...new Set([...days, +d0])].sort((x, y) => x - y);
+      D.forEach(dd => { cum += sum(E.filter(e => +e.d === dd), e => e.a) - sum(sent.filter(x => +x.d === dd), x => x.a); if(dd >= +d0) mn = Math.min(mn, cum); }); return Math.max(0, mn); };
+    MP.transfers.filter(t => t.from.key === c.key).sort((a, b) => prio(a) - prio(b)).forEach(t => {
+      let rem = t.a; const inDays = days.filter(dd => E.some(e => +e.d === dd && e.a > 0));
+      for(const dd of inDays){ if(rem < 0.5) break; const x = Math.min(rem, slackFrom(new Date(dd))); if(x >= 0.5){ sent.push({ d: new Date(dd), a: x }); out.push({ t, d: new Date(dd), a: x }); push(t.to.key, new Date(dd), x); rem -= x; } }
+      if(rem >= 0.01){ const last = out.filter(x => x.t === t).pop();
+        if(last && rem < 2){ last.a += rem; sent.push({ d: last.d, a: rem }); push(t.to.key, last.d, rem); }   // arrondi : avec le dernier envoi
+        else { const d = new Date(inDays[inDays.length - 1] || +ms); sent.push({ d, a: rem }); out.push({ t, d, a: rem, short: rem >= 2 }); push(t.to.key, d, rem); } } });
+  });
+  return out;
+}
+/** Le plan d'actions du mois, dans l'ordre des dates. */
 function actionPlan(MP){
-  const multi = people().length >= 2, D = MP.P.per.start, out = [], zero = MP.MI.key === 'serre';
-  // un virement part le jour où l'argent arrive sur le compte (salaire de fin du mois précédent, sinon début du mois)
-  const incD = {}; MP.P.cols.forEach(c => c.r.inc.forEach(x => { if(x.d && (!incD[c.key] || x.d < incD[c.key])) incD[c.key] = x.d; }));
-  const allD = Object.values(incD).sort((a, b) => a - b), first = allD[0] || D;
-  const dOf = c => incD[c.key] || (c.key === 'common' || isExt(c) ? first : D);
+  const multi = people().length >= 2, D0 = MP.P.per.start, out = [], zero = MP.MI.key === 'serre';
   const lbl = c => accLabel(c, multi);
-  if(MP.debtTot > 0.5) out.push({ d: D, t: 'Rembourser le découvert ou la carte', s: 'avant tout le reste : ça coûte des intérêts', a: MP.debtTot, k: 'warn' });
-  MP.transfers.forEach(t => { const why = t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · '), D = isExt(t.from) ? dOf(t.to) : dOf(t.from);
-    if(t.from.ext === 'card') out.push({ d: D, t: `Payer avec ${lbl(t.from).replace('Carte', 'la carte de')}`, s: 'prélevée sur le compte privé le mois prochain', a: t.a, k: 'res' });
-    else if(t.from.ext === 'ep') out.push({ d: D, t: `Virer de ${lbl(t.from).replace('Épargne', "l'épargne de")} vers ${lbl(t.to)}`, s: 'avance remboursée dès que possible', a: t.a, k: 'res' });
-    else if(t.to.ext === 'ep') out.push({ d: D, t: `Rembourser ${lbl(t.to).replace('Épargne', "l'épargne de")} depuis ${lbl(t.from)}`, s: why, a: t.a, k: 'res' });
-    else if(t.to.key === RES.key) out.push({ d: D, t: `Mettre dans la réserve depuis ${lbl(t.from)}`, s: why, a: t.a, k: 'res' });
-    else if(t.from.key === RES.key) out.push({ d: D, t: `Reprendre de la réserve vers ${lbl(t.to)}`, s: why, a: t.a, k: 'res' });
-    else out.push({ d: D, t: `Virer de ${lbl(t.from)} vers ${lbl(t.to)}`, s: why, a: t.a, k: 'tr' }); });
+  if(MP.debtTot > 0.5) out.push({ d: D0, t: 'Rembourser le découvert ou la carte', s: 'avant tout le reste : ça coûte des intérêts', a: MP.debtTot, k: 'warn' });
+  // les virements, découpés selon les dates où l'argent arrive (même virement le même jour : regroupé)
+  const S = scheduleTransfers(MP), G = {};
+  S.forEach(x => { const k = `${x.t.from.key}>${x.t.to.key}>${+x.d}`; if(G[k]) G[k].a += x.a; else G[k] = { ...x }; });
+  Object.values(G).forEach(({ t, d: D, a }) => { const why = t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · '), part = new Set(S.filter(x => x.t === t).map(x => +x.d)).size > 1 ? ' (en partie)' : '';
+    if(a < 0.5) return;
+    if(t.from.ext === 'card') out.push({ d: D, t: `Payer avec ${lbl(t.from).replace('Carte', 'la carte de')}`, s: 'prélevée sur le compte privé le mois prochain', a, k: 'res' });
+    else if(t.from.ext === 'ep') out.push({ d: D, t: `Virer de ${lbl(t.from).replace('Épargne', "l'épargne de")} vers ${lbl(t.to)}`, s: 'avance remboursée dès que possible', a, k: 'res' });
+    else if(t.to.ext === 'ep') out.push({ d: D, t: `Rembourser ${lbl(t.to).replace('Épargne', "l'épargne de")} depuis ${lbl(t.from)}${part}`, s: why, a, k: 'res' });
+    else if(t.to.key === RES.key) out.push({ d: D, t: `Mettre dans la réserve depuis ${lbl(t.from)}${part}`, s: why, a, k: 'res' });
+    else if(t.from.key === RES.key) out.push({ d: D, t: `Reprendre de la réserve vers ${lbl(t.to)}`, s: why, a, k: 'res' });
+    else out.push({ d: D, t: `Virer de ${lbl(t.from)} vers ${lbl(t.to)}${part}`, s: why, a, k: 'tr' }); });
   MP.accounts.forEach(a => { (zero ? a.bills : a.billsRes || []).forEach(b => out.push({ d: b.d, t: zero ? `Payer ${b.l.label}` : `La réserve paie ${b.l.label}`, s: `${lbl(a.c)}${b.flex ? ' · envie' : ''}`, a: b.a, k: 'bill' }));
-    if(a.cardDue > 0.5) out.push({ d: D, t: 'Prélèvement de la carte', s: `${lbl(a.c)} · dépenses du mois dernier`, a: a.cardDue, k: 'bill' }); });
-  return out.sort((x, y) => x.d - y.d);
+    if(a.cardDue > 0.5) out.push({ d: D0, t: 'Prélèvement de la carte', s: `${lbl(a.c)} · dépenses du mois dernier`, a: a.cardDue, k: 'bill' }); });
+  return out.sort((x, y) => x.d - y.d || (x.k === 'bill') - (y.k === 'bill'));
 }
 function viewMois(){
   if(!state.lines.length) return `${header(new Date().toLocaleDateString('fr-BE', { weekday:'long', day:'numeric', month:'long' }), esc(state.meta.name || 'Bud Jet'), false)}${emptyState()}`;

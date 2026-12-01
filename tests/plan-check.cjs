@@ -39,6 +39,9 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
         MP.P.cols.forEach(c=>c.r.bills.filter(x=>x.flex && !x.paid && x.l.keep===true).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)) , `${tag} : l'envie gardée « ${x.l.label} » du ${x.d.getDate()}/${x.d.getMonth()+1} n'est pas dans À payer`)));
         MP.P.cols.forEach(c=>c.r.save.filter(x=>keepsInSerre(x.l)).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)), `${tag} : l'épargne gardée « ${x.l.label} » n'est pas dans À payer`))); }
       MP.transfers.forEach(t=>chk(t.a>=1 && isFinite(t.a), `${tag} : virement invalide ${t.a}`));
+      MP.transfers.forEach(t=>chk(!MP.transfers.some(x=>x.from.key===t.to.key && x.to.key===t.from.key), `${tag} : virements en sens inverse entre ${t.from.key} et ${t.to.key}`));
+      { const S=scheduleTransfers(MP); MP.transfers.forEach(t=>chk(Math.abs(sum(S.filter(x=>x.t===t),x=>x.a)-t.a)<0.5, `${tag} : virement ${t.from.key}>${t.to.key} mal découpé dans le plan d'actions`));
+        S.filter(x=>x.short && !wNow).forEach(x=>chk(false, `${tag} : virement ${x.t.from.key}>${x.t.to.key} de ${Math.round(x.a)} € daté avant que l'argent soit arrivé`)); }
       if(off===0){ const j=jetLine(MP), want=eur(Math.max(0,Math.round(T.rest)),0); chk(MP.warn.length || j.includes(want), `${tag} : Jet annonce un autre reste que ${want}`); }
       // filets : la carte utilisée revient dans À payer le mois suivant ; tant que l'épargne perso n'est pas remboursée, pas de reste
       if(start && (start.ps || start.cl)){ const SQ=engineSeq(planZero(), off+H_SERRE+1), h=SQ.hs[off], hp=off?SQ.hs[off-1]:null, st=startPoint();
