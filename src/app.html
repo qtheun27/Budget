@@ -2485,10 +2485,10 @@ function forecastCard(){
 /* ================= plan du mois : quoi garder, quoi provisionner, par compte ================= */
 /** Colonnes : Commun, chaque membre en privé, et en pro s'il a une activité. Seul : Privé et Pro. */
 /** Jour où commence le mois budgétaire : réglé par l'utilisateur, sinon le jour du premier salaire, sinon le 1er. */
-/** Le mois budgétaire est le mois civil. Les rentrées mensuelles qui arrivent en fin de mois (à partir du 15) servent au mois suivant :
+/** Le mois budgétaire est le mois civil. Les rentrées mensuelles qui arrivent en fin de mois (à partir du 28) servent au mois suivant :
  *  le budget de décembre compte les salaires de fin novembre et ce qui rentre en décembre (primes…). */
 const payday = () => 1;
-const endIncome = l => l.kind === 'income' && l.freq === 'monthly' && validDate(l.due) && parseDate(l.due).getDate() >= 15;
+const endIncome = l => l.kind === 'income' && l.freq === 'monthly' && validDate(l.due) && parseDate(l.due).getDate() >= 28;
 /** Période budgétaire (d'un salaire à l'autre). off = 0 : période en cours, 1 : suivante… Nommée d'après le mois qu'elle finance. */
 function budgetPeriod(off = 0){
   const t = today0(), D = payday(); let y = t.getFullYear(), m = t.getMonth();
