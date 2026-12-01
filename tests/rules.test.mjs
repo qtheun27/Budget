@@ -373,3 +373,15 @@ test('provision souple ou obligatoire : booléen seulement', async () => {
   await assertSucceeds(setDoc(doc(as('A'), 'households/h1/lines/e1'), { ...line, env: true }));
   await assertFails(setDoc(doc(as('A'), 'households/h1/lines/e2'), { ...line, env: 1 }));
 });
+
+test('réalisé : un membre encode, modifie et supprime ; un autre foyer non ; champs contrôlés', async () => {
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/actuals/2026-11-28_l1'), { per: '2026-11-28', line: 'l1', kind: 'expense', amount: 180, plan: 150, by: 'A', at: 1 }));
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/actuals/2026-11-28_x1'), { per: '2026-11-28', kind: 'expense', label: 'Garagiste', amount: 90, plan: 0, date: '2026-12-03', who: '', by: 'A', at: 2 }));
+  await assertSucceeds(setDoc(doc(as('A'), 'households/h1/actuals/2026-11-28_l2'), { per: '2026-11-28', line: 'l2', kind: 'income', amount: 0, plan: 300, by: 'A', at: 3 }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/actuals/a1'), { per: '2026-11-28', amount: -5, by: 'A', at: 1 }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/actuals/a2'), { per: '2026-11-28', amount: 5, kind: 'don', by: 'A', at: 1 }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/actuals/a3'), { per: '2026-11-28', amount: 5, by: 'B', at: 1 }));
+  await assertFails(setDoc(doc(as('A'), 'households/h1/actuals/a4'), { per: '2026-11-28', amount: 5, iban: 'x', by: 'A', at: 1 }));
+  await assertSucceeds(deleteDoc(doc(as('A'), 'households/h1/actuals/2026-11-28_x1')));
+  await assertFails(setDoc(doc(as('C'), 'households/h1/actuals/c1'), { per: '2026-11-28', amount: 5, by: 'C', at: 1 }));
+});
