@@ -1890,7 +1890,7 @@ function miniTimeline(){
   return `<a class="card press" href="#echeancier" style="text-decoration:none;color:inherit;display:block">
     <div class="card-h"><h2>12 prochains mois</h2><span class="chev">${ic('chev')}</span></div>
     <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:64px">
-      ${tl.map((m,i)=>`<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${m.out>avg*1.15?'var(--orange)':'color-mix(in srgb,var(--accent) 35%,var(--fill))'}"></i>`).join('')}
+      ${tl.map((m,i)=>`<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${m.out>(avg + 0.5)?'var(--orange)':'color-mix(in srgb,var(--accent) 35%,var(--fill))'}"></i>`).join('')}
     </div>
     <div class="muted small" style="margin-top:10px">Mois le plus chargé : <b style="color:var(--fg)">${MONTHS_L[tl[peak].start.getMonth()]}</b>, ${eur(tl[peak].out,0)} de sorties pour une moyenne de ${eur(avg,0)}.</div></a>`;
 }
@@ -1925,7 +1925,7 @@ function viewTimeline(){
   const items = [...m.items].sort(byDate);
   const dated = items.filter(i=>i.date); const spread = items.filter(i=>!i.date);
   const incs = [...m.incItems].sort(byDate);
-  const peaks = tl.filter(x=>x.out > avg*1.15).length;
+  const peaks = tl.filter(x=>x.out > (avg + 0.5)).length;
   const diff = m.out - avg, solde = m.inc - m.out;
   const negList = tl.filter(x => x.out - x.inc >= 0.5), negMonths = negList.length;   // même liste que les mois marqués en rouge sur le graphique
   const row = (i, sign) => `<button class="row press${i.date ? ' row-pay' : ''}" data-edit="${esc(i.l.id)}">${i.date ? `<span class="date-chip"><b>${i.date.getDate()}</b><span>${MONTHS[i.date.getMonth()].replace('.','')}</span></span>` : tile(i.l.cat)}
@@ -1943,10 +1943,10 @@ function viewTimeline(){
       <div class="card-h"><h2>12 prochains mois</h2><span class="legend"><span><i class="dot" style="background:var(--green)"></i>Rentrées</span><span><i class="dot" style="background:var(--accent)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois chargé</span><span><i class="dot" style="background:transparent;border:1.5px dashed var(--fg3)"></i>Moyenne des sorties</span></span></div>
       <div class="bars-wrap"><div class="bars">
         <div class="avgline" style="bottom:${avg/max*165 + 20}px"><em class="num">${eur(avg,0)}</em></div>
-        ${tl.map((x,i)=>`<button class="bar ${x.out>avg*1.15?'peak':''}${x.out - x.inc >= 0.5 ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
+        ${tl.map((x,i)=>`<button class="bar ${x.out>(avg + 0.5)?'peak':''}${x.out - x.inc >= 0.5 ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
           <span class="pair"><i class="inc" style="height:${Math.max(3, x.inc/max*165)}px"></i><i style="height:${Math.max(3, x.out/max*165)}px"></i></span><span>${MSHORT[x.start.getMonth()]}</span></button>`).join('')}
       </div></div>
-      <p class="muted small" style="margin:0">${negMonths ? `${negMonths} mois où les sorties dépassent les rentrées (en rouge) : ${negList.map(x => `${MONTHS_L[x.start.getMonth()]} −${eur(x.out - x.inc, 0)}`).join(', ')}. La réserve doit couvrir ces mois-là.` : peaks ? `${peaks} mois dépassent nettement ta moyenne de sorties, mais tes rentrées les couvrent.` : 'Tes rentrées couvrent tes sorties tous les mois.'}</p>
+      <p class="muted small" style="margin:0">${negMonths ? `${negMonths} mois où les sorties dépassent les rentrées (en rouge) : ${negList.map(x => `${MONTHS_L[x.start.getMonth()]} −${eur(x.out - x.inc, 0)}`).join(', ')}. La réserve doit couvrir ces mois-là.` : peaks ? `${peaks} mois dépassent ta moyenne de sorties (en orange), mais tes rentrées les couvrent.` : 'Tes rentrées couvrent tes sorties tous les mois.'}</p>
     </section>
     <div class="grid two">
       <section class="card">
