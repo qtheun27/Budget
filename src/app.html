@@ -1989,7 +1989,6 @@ function yearStrategy(){
       <div class="y-path-m">${MI.path.map(p => `<span class="y-pm m-${p.key}" title="${MONTHS_CAP(p.month)} : ${MODES[p.key].label}"><i></i><small>${MONTHS[p.month].replace('.', '').slice(0, 3)}</small></span>`).join('')}</div>
       <p class="y-path-t"><b>Dans l'année</b> : ${pathTxt}.<span class="muted small"> Prévision si le plan est suivi ; l'appli recalcule le mode chaque mois.</span></p></div>
     <details class="y-modes"><summary>Les 3 modes : quand et comment</summary>${MD.map(([k, when, how]) => `<div class="y-md m-${k}${k === MI.key ? ' on' : ''}"><b>${MODES[k].label}${k === MI.key ? ' <span class="muted small">(maintenant)</span>' : ''}</b><p><span>Quand</span>${when}</p><p><span>Comment</span>${how}</p></div>`).join('')}</details>
-    <p class="y-why">${why}</p><ul class="y-steps">${steps}</ul>
     <div class="y-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Ma réserve</button><button class="btn gray press" data-act="nets-open">Mes renforts</button></div></section>`;
 }
 /** Détail d'un des 4 chiffres (mêmes groupes que Mon mois). */
