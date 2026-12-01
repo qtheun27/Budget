@@ -428,6 +428,12 @@ button.row:hover{background:var(--fill2)}
 .b-res{display:flex;align-items:center;gap:12px;padding:14px 16px;margin-bottom:6px;text-decoration:none;color:inherit}.b-res>span{flex:1;display:flex;flex-direction:column}.b-res svg{width:20px;height:20px;color:var(--accent)}
 .b-gh span:first-child{display:flex;flex-direction:column;gap:1px;text-transform:none;letter-spacing:0}.b-gh b{font-size:15px;color:var(--fg)}.b-gh small{font-size:12.5px;color:var(--fg2);font-weight:500}
 .y-strat{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}.y-strat-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.y-path{display:flex;flex-direction:column;gap:8px}.y-path-h{display:flex;align-items:center;gap:8px}
+.y-path-m{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}.y-pm{display:flex;flex-direction:column;align-items:center;gap:3px}.y-pm i{display:block;width:100%;height:8px;border-radius:4px;background:var(--fill)}.y-pm small{font-size:10.5px;color:var(--fg2)}
+.y-pm.m-serre i{background:var(--orange)}.y-pm.m-equilibre i{background:var(--accent)}.y-pm.m-respire i{background:var(--green)}
+.y-path-t{margin:0;font-size:14px;line-height:1.4}.y-path-t .muted{display:block;margin-top:2px}
+.y-modes>summary{cursor:pointer;font-size:14px;font-weight:650;color:var(--accent);padding:2px 0}.y-md{border-left:3px solid var(--sep);padding:6px 0 6px 10px;margin-top:8px;opacity:.75}.y-md.on{opacity:1}
+.y-md.m-serre{border-color:var(--orange)}.y-md.m-equilibre{border-color:var(--accent)}.y-md.m-respire{border-color:var(--green)}.y-md p{margin:3px 0 0;font-size:13.5px;line-height:1.4}.y-md p span{font-weight:650;color:var(--fg2);margin-right:6px}
 .y-why{margin:0;font-size:15px;line-height:1.45}.y-steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.y-steps .bad{color:var(--red)}
 .y-acts{display:flex;gap:8px;flex-wrap:wrap}.y-acts .btn{height:36px;padding:0 14px;font-size:14px}
 .y-months{margin-top:4px}.y-list{display:flex;flex-direction:column;gap:10px}
@@ -1244,7 +1250,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796154257' || 0;
+const BUILD = +'1796155121' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1988,7 +1994,19 @@ function yearStrategy(){
     `<li><b>Reste à dépenser</b> : ${eur(restY, 0)} sur l'année, soit ${eur(restY / 12, 0)} par mois en moyenne${multi ? ', partagé selon la règle du commun' : ''}.</li>`,
     MI.key === 'serre' ? `<li><b>Objectif Équilibré</b> : ${MI.exit ? `prévu en ${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas encore en vue'}${MI.ends[0] ? ` ; ${esc(MI.ends[0].label)} se termine en ${MONTHS_L[+MI.ends[0].end.slice(5, 7) - 1]} ${MI.ends[0].end.slice(0, 4)}` : ''}.</li>` : ''
   ].join('');
-  return `<section class="card y-strat"><div class="y-strat-h"><button class="pill ${MI.mode.tone} press" data-act="mode-info">Mode ${MI.mode.label}</button><span class="muted small">choisi par Jet sur les 12 prochains mois</span></div>
+  // les modes par lesquels on passe dans l'année (prévision si le plan est suivi)
+  const segs = []; MI.path.forEach(p => { const l = segs[segs.length - 1]; if(l && l.key === p.key) l.to = p; else segs.push({ key:p.key, from:p, to:p }); });
+  const mo = p => `${MONTHS_L[p.month]}${p.year !== MI.path[0].year ? ' ' + p.year : ''}`;
+  const pathTxt = segs.length === 1 ? `${MODES[segs[0].key].label} toute l'année` : segs.map((g, i) => `${i ? 'puis ' : ''}${MODES[g.key].label} ${i === 0 ? `jusqu'en ${mo(g.to)}` : i === segs.length - 1 ? `dès ${mo(g.from)}` : `de ${mo(g.from)} à ${mo(g.to)}`}`).join(', ');
+  const MD = [
+    ['serre', 'Sur 12 mois, en gardant tout, on dépense plus qu\'on ne gagne, ou un mois manquerait d\'argent même avec la réserve.', 'On paie ce qui tombe : les factures à date en entier le mois où elles tombent. Envies et épargne en pause, sauf ce qu\'on garde (l\'épargne-pension d\'office). La réserve prépare seulement les mois lourds ; les renforts aident si elle ne suffit pas.'],
+    ['equilibre', 'En gardant tout, chaque mois passe grâce à la réserve, et l\'année est positive.', 'Tout est gardé. Chaque facture à date a sa part mensuelle envoyée dans la réserve, qui la paie le jour venu. Le reste est à peu près le même chaque mois.'],
+    ['respire', 'Comme Équilibré, avec un reste moyen d\'au moins 10 % des revenus et 3 mois de charges fixes dans la réserve.', 'Comme Équilibré, et la marge peut travailler : épargne-pension, projets, apport pour un bien, placement à long terme.']];
+  return `<section class="card y-strat">
+    <div class="y-path"><div class="y-path-h"><span class="muted small">Maintenant</span><button class="pill ${MI.mode.tone} press" data-act="mode-info">Mode ${MI.mode.label}</button></div>
+      <div class="y-path-m">${MI.path.map(p => `<span class="y-pm m-${p.key}" title="${MONTHS_CAP(p.month)} : ${MODES[p.key].label}"><i></i><small>${MONTHS[p.month].replace('.', '').slice(0, 3)}</small></span>`).join('')}</div>
+      <p class="y-path-t"><b>Dans l'année</b> : ${pathTxt}.<span class="muted small"> Prévision si le plan est suivi ; l'appli recalcule le mode chaque mois.</span></p></div>
+    <details class="y-modes"><summary>Les 3 modes : quand et comment</summary>${MD.map(([k, when, how]) => `<div class="y-md m-${k}${k === MI.key ? ' on' : ''}"><b>${MODES[k].label}${k === MI.key ? ' <span class="muted small">(maintenant)</span>' : ''}</b><p><span>Quand</span>${when}</p><p><span>Comment</span>${how}</p></div>`).join('')}</details>
     <p class="y-why">${why}</p><ul class="y-steps">${steps}</ul>
     <div class="y-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Ma réserve</button><button class="btn gray press" data-act="nets-open">Mes renforts</button></div></section>`;
 }
@@ -2831,10 +2849,16 @@ function modeInfo(){
   const t0 = test(0), year = t0.y, eff = Math.max(0, -t0.low);
   const margin = sum(A.hs.slice(0, 12), h => h.free - h.short) / 12;
   const key = year < -0.5 || eff > 0.5 ? 'serre' : (margin >= income * 0.10 && st.sav >= fixed * 3 ? 'respire' : 'equilibre');
+  // Les modes des mois à venir, si le plan est suivi : même test, en partant de la réserve prévue à ce moment-là.
+  const PS = engineSeq(key === 'serre', 25), PB = s0 => s0 === 0 ? st.sav - st.debt : Math.max(0, PS.hs[s0 - 1].B);
+  const testAt = s0 => { let B = PB(s0), low = B, y = 0; for(let j = s0; j < s0 + 12; j++){ B += raw[j]; y += raw[j]; low = Math.min(low, B); } return { low, y }; };
+  const modeAt = s0 => { if(s0 === 0) return key; const t = testAt(s0); if(t.low < -0.5 || t.y < -0.5) return 'serre';
+    return t.y / 12 >= income * 0.10 && PB(s0) >= fixed * 3 ? 'respire' : 'equilibre'; };
+  const path = Array.from({ length: 12 }, (_, s0) => { const p = budgetPeriod(s0); return { off:s0, month:p.month, year:p.year, key: modeAt(s0) }; });
   let exit = null;
-  if(key === 'serre') for(let s0 = 1; s0 <= 18; s0++){ const t = test(s0); if(t.low >= -0.5 && t.y >= -0.5){ const p = budgetPeriod(s0); exit = { off:s0, month:p.month, year:p.year }; break; } }
+  if(key === 'serre') for(let s0 = 1; s0 <= 18; s0++) if(modeAt(s0) !== 'serre'){ const p = budgetPeriod(s0); exit = { off:s0, month:p.month, year:p.year }; break; }
   const ends = act.filter(l => l.kind === 'expense' && l.end && parseDate(l.end) > today0() && yearlyRaw(l) / 12 >= 50).sort((a, b) => a.end < b.end ? -1 : 1);
-  const v = { key, mode: MODES[key], year, eff, ord: margin, margin, income, fixed, st, exit, ends, need: eff };
+  const v = { key, mode: MODES[key], year, eff, ord: margin, margin, income, fixed, st, exit, ends, need: eff, path };
   modeCache = { k, v }; return v;
 }
 /** Argent de côté : ce qui est déjà promis aux mois à venir (réservé) et ce qui est vraiment libre. */
