@@ -449,7 +449,12 @@ button.row:hover{background:var(--fill2)}
 .b-ov{display:flex;flex-direction:column;gap:12px;margin-bottom:14px}.b-ov-h{display:flex;justify-content:space-between;align-items:baseline}
 .b-ov-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.b-ov-k div{display:flex;flex-direction:column;gap:2px;min-width:0}.b-ov-k span{font-size:12.5px;color:var(--fg2)}.b-ov-k b{font-size:17px}.b-ov-k .in{color:var(--green)}.b-ov-k .bad{color:var(--red)}
 @media(max-width:420px){.b-ov-k{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.b-ov-c{display:flex;flex-direction:column;gap:6px}.b-ov-r{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:10px;font-size:13.5px}
+.b-ov-c{display:flex;flex-direction:column;gap:6px}
+.b-ov-d>summary{list-style:none;cursor:pointer;padding:2px 0}.b-ov-d>summary::-webkit-details-marker{display:none}.b-ov-r b small{display:block;font-size:11px;font-weight:500;color:var(--fg2);text-align:right}
+.b-ov-l{display:flex;flex-direction:column;margin:4px 0 6px 32px;border-left:2px solid var(--sep);padding-left:10px}
+.b-ov-l button,.b-ov-top button{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:5px 0;font-size:13.5px;text-align:left;color:var(--fg)}.b-ov-l span,.b-ov-top span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.b-ov-top{display:flex;flex-direction:column}.b-ov-top em{font-style:normal;width:20px;height:20px;border-radius:50%;background:var(--fill);font-size:11.5px;font-weight:700;display:grid;place-items:center;flex:none}
+.b-ov-more>summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;padding:6px 0;list-style:none}.b-ov-more>summary::-webkit-details-marker{display:none}.b-ov-more[open]>summary{display:none}.b-ov-r{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:10px;font-size:13.5px}
 .b-ov-r>span{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.b-ov-r .tile{width:24px;height:24px;flex:none}
 .b-ov-r i{display:block;height:8px;border-radius:4px;background:var(--fill)}.b-ov-r em{display:block;height:100%;border-radius:4px;background:var(--accent)}
 .ai-models{display:flex;flex-direction:column;gap:8px}.ai-m{display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:14px;border:1.5px solid var(--sep);background:var(--card);color:var(--fg)}
@@ -1226,7 +1231,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796147863' || 0;
+const BUILD = +'1796148064' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2902,12 +2907,20 @@ function budgetGroups(lines, anim, P_){
 }
 /** Vue d'ensemble du budget sur la période choisie (semaine, mois, trimestre, année), avec les filtres. */
 function budgetOverview(){
-  const T = totals(), P_ = PERIODS[state.period], cats = byCat('expense').filter(c => c.id !== 'epargne'), tot = sum(cats, c => c.v) || 1, top = cats.slice(0, 6), other = tot - sum(top, c => c.v);
+  const T = totals(), P_ = PERIODS[state.period], cats = byCat('expense').filter(c => c.id !== 'epargne' && c.v > 0.5), tot = sum(cats, c => c.v) || 1, max = cats[0]?.v || 1;
   const f = v => `${v < 0 ? '−' : ''}${eur(Math.abs(v), 0)}`;
+  const exp = state.lines.filter(l => l.kind === 'expense' && l.cat !== 'epargne' && isActive(l) && inScope(l) && perPeriod(l) > 0.5).sort((a, b) => perPeriod(b) - perPeriod(a));
+  const catOf = l => CATS[l.cat] ? l.cat : 'divers';
+  // une catégorie : sa barre (comparée à la plus grosse), son poids, et au toucher ses lignes de la plus grande à la plus petite
+  const row = c => { const L = exp.filter(l => catOf(l) === c.id);
+    return `<details class="b-ov-d"><summary class="b-ov-r"><span>${tile(c.id)}${esc(c.c?.label || 'Divers')}</span><i><em style="width:${(c.v / max * 100).toFixed(1)}%;background:${c.c?.color || 'var(--accent)'}"></em></i><b class="num">${eur(c.v, 0)}<small>${Math.round(c.v / tot * 100)} %</small></b></summary>
+      <div class="b-ov-l">${L.map(l => `<button class="press" data-edit="${esc(l.id)}"><span>${esc(l.label)}</span><b class="num">${eur(perPeriod(l), 0)}</b></button>`).join('')}</div></details>`; };
+  const N = 6, head = cats.slice(0, N), rest = cats.slice(N);
   return `<section class="card b-ov"><div class="b-ov-h"><b>Vue d'ensemble ${P_.noun}</b><span class="muted small">en moyenne, tout lissé</span></div>
     <div class="b-ov-k"><div><span>Revenus</span><b class="num in">${f(T.income)}</b></div><div><span>Dépenses</span><b class="num">${f(T.spend)}</b></div><div><span>Épargne</span><b class="num">${f(T.savings)}</b></div><div><span>Disponible</span><b class="num ${T.free < 0 ? 'bad' : 'in'}">${f(T.free)}</b></div></div>
-    <div class="b-ov-c">${top.map(c => `<div class="b-ov-r"><span>${tile(c.id)}${esc(c.c?.label || 'Divers')}</span><i><em style="width:${(c.v / tot * 100).toFixed(1)}%;background:${c.c?.color || 'var(--accent)'}"></em></i><b class="num">${eur(c.v, 0)}</b></div>`).join('')}
-    ${other > 0.5 ? `<div class="b-ov-r"><span>${tile('divers')}Autres</span><i><em style="width:${(other / tot * 100).toFixed(1)}%"></em></i><b class="num">${eur(other, 0)}</b></div>` : ''}</div></section>`;
+    ${exp.length ? `<div class="b-ov-top"><span class="td-gt">Les plus grosses dépenses</span>${exp.slice(0, 5).map((l, n) => `<button class="press" data-edit="${esc(l.id)}"><em>${n + 1}</em><span>${esc(l.label)}</span><b class="num">${eur(perPeriod(l), 0)}</b></button>`).join('')}</div>` : ''}
+    <div class="b-ov-c"><span class="td-gt">Par catégorie <small class="muted">touche pour le détail</small></span>${head.map(row).join('')}
+    ${rest.length ? `<details class="b-ov-more"><summary>Voir les ${rest.length} autres catégories (${eur(sum(rest, c => c.v), 0)})</summary>${rest.map(row).join('')}</details>` : ''}</div></section>`;
 }
 /* ================= Page Jet ================= */
 function viewJet(){
