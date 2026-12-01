@@ -184,9 +184,9 @@ button.row:hover{background:var(--fill2)}
 /* échéancier */
 .bars{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;height:210px;align-items:end;padding-top:20px}
 .bar{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;cursor:pointer;border-radius:8px}
-.bar i{display:block;width:100%;max-width:34px;border-radius:7px 7px 4px 4px;background:color-mix(in srgb,var(--accent) 30%,var(--fill));transition:height .5s var(--ease),background .2s}
+.bar i{display:block;width:100%;max-width:34px;border-radius:7px 7px 4px 4px;background:color-mix(in srgb,var(--green) 40%,var(--fill));transition:height .5s var(--ease),background .2s}
 .bar.peak i{background:color-mix(in srgb,var(--orange) 75%,transparent)}
-.bar[aria-pressed="true"] i{background:var(--accent)}
+.bar[aria-pressed="true"] i{background:var(--green)}
 .bar.peak[aria-pressed="true"] i{background:var(--orange)}
 .bar span{font-size:11px;color:var(--fg2);font-weight:550;height:14px}
 .bar.peak>span:last-child{color:var(--orange);font-weight:750}.bar.neg>span:last-child{color:var(--red);font-weight:750}.bar.neg i:not(.inc){background:color-mix(in srgb,var(--red) 70%,transparent)}.bar.neg[aria-pressed="true"] i:not(.inc){background:var(--red)}
@@ -770,8 +770,8 @@ img.avatar{object-fit:cover;background:var(--fill)}
 .file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .bar .pair{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;gap:3px}
 .bar .pair i{flex:1;max-width:15px}
-.bar i.inc{background:color-mix(in srgb,var(--green) 45%,var(--fill))}
-.bar[aria-pressed="true"] i.inc{background:var(--green)}
+.bar i.inc{background:color-mix(in srgb,var(--accent) 35%,var(--fill))}
+.bar[aria-pressed="true"] i.inc{background:var(--accent)}
 .solde-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
 .solde-grid .kpi{box-shadow:none;background:var(--fill2)}
 
@@ -1912,7 +1912,7 @@ function miniTimeline(){
     <div class="card-h"><h2>12 prochains mois</h2><span class="chev">${ic('chev')}</span></div>
     <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:64px">
       ${(() => { const YR = yearRows(); return tl.map(m => { const r = YR.find(x => x.month === m.start.getMonth() && x.year === m.start.getFullYear());
-        return `<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${r?.heavy ? 'var(--orange)' : r?.short ? 'var(--red)' : 'color-mix(in srgb,var(--accent) 35%,var(--fill))'}"></i>`; }).join(''); })()}
+        return `<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${r?.heavy ? 'var(--orange)' : r?.short ? 'var(--red)' : 'color-mix(in srgb,var(--green) 40%,var(--fill))'}"></i>`; }).join(''); })()}
     </div>
     <div class="muted small" style="margin-top:10px">En orange, les mois lourds : la réserve paie une partie des dépenses.</div></a>`;
 }
@@ -1989,7 +1989,7 @@ function yearStrategy(){
       <div class="y-path-m">${MI.path.map(p => `<span class="y-pm m-${p.key}" title="${MONTHS_CAP(p.month)} : ${MODES[p.key].label}"><i></i><small>${MONTHS[p.month].replace('.', '').slice(0, 3)}</small></span>`).join('')}</div>
       <p class="y-path-t"><b>Dans l'année</b> : ${pathTxt}.<span class="muted small"> Prévision si le plan est suivi ; l'appli recalcule le mode chaque mois.</span></p></div>
     <details class="y-modes"><summary>Les 3 modes : quand et comment</summary>${MD.map(([k, when, how]) => `<div class="y-md m-${k}${k === MI.key ? ' on' : ''}"><b>${MODES[k].label}${k === MI.key ? ' <span class="muted small">(maintenant)</span>' : ''}</b><p><span>Quand</span>${when}</p><p><span>Comment</span>${how}</p></div>`).join('')}</details>
-    <div class="y-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Ma réserve</button><button class="btn gray press" data-act="nets-open">Mes renforts</button></div></section>`;
+  </section>`;
 }
 /** Détail d'un des 4 chiffres (mêmes groupes que Mon mois). */
 function detHTML(det, k, close){
@@ -2035,12 +2035,12 @@ function viewTimeline(){
   ${yearStrategy()}
   <div class="grid">
     <section class="card">
-      <div class="card-h"><h2>Rentrées et sorties, avant la réserve</h2><span class="legend"><span><i class="dot" style="background:var(--green)"></i>Rentrées</span><span><i class="dot" style="background:var(--accent)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois lourd</span>${YR.some(r => r.short) ? '<span><i class="dot" style="background:var(--red)"></i>Ça ne passe pas</span>' : ''}</span></div>
+      <div class="card-h"><h2>Rentrées et sorties, avant la réserve</h2><span class="legend"><span><i class="dot" style="background:var(--accent)"></i>Rentrées</span><span><i class="dot" style="background:var(--green)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois lourd</span>${YR.some(r => r.short) ? '<span><i class="dot" style="background:var(--red)"></i>Ça ne passe pas</span>' : ''}</span></div>
       <div class="bars-wrap"><div class="bars">
         ${tl.map((x,i)=>`<button class="bar${rowOf(x)?.heavy ? ' peak' : rowOf(x)?.short ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
           <span class="pair"><i class="inc" style="height:${Math.max(3, x.inc/max*165)}px"></i><i style="height:${Math.max(3, x.out/max*165)}px"></i></span><span>${MSHORT[x.start.getMonth()]}</span></button>`).join('')}
       </div></div>
-      <p class="muted small" style="margin:0">Les mêmes mois que la stratégie : en orange, les mois lourds, où la réserve paie une partie des dépenses. Les barres comparent rentrées et sorties de chaque mois civil, avant la réserve.</p>
+      <p class="muted small" style="margin:0"><b style="color:var(--orange)">Mois lourds</b> : la réserve du mois précédent et les renforts paient une partie des dépenses pour s'en sortir.</p>
     </section>
     ${yearMonths()}
   </div>
