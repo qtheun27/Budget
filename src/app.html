@@ -416,6 +416,7 @@ button.row:hover{background:var(--fill2)}
 .y-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px}.y-ch{display:flex;justify-content:space-between;align-items:center}.y-ch .y-mo{flex-direction:row;align-items:baseline;gap:8px}.y-ch .y-mo b{font-size:17px}.y-ch .y-mo small{font-size:12.5px}
 .y-card.hard .y-mo b,.y-card.hard .y-mo small{color:var(--orange)}.y-card.short .y-mo b{color:var(--red)}.y-card.hard{border:1.5px solid color-mix(in srgb,var(--orange) 45%,transparent)}.y-card.short{border:1.5px solid rgba(224,64,63,.45)}
 .y-note{font-size:13px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.y-note .bad{color:var(--red);font-weight:650}
+.nets-p{border-top:.5px solid var(--sep);padding-top:12px;margin-top:4px}.nets-who{display:flex;align-items:center;gap:8px;font-size:15px}
 .y-mv{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;margin-top:-2px}.y-take{color:var(--orange);font-weight:600}.y-give{color:var(--green);font-weight:600}
 .y-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.y-tiles .m-tile{min-height:0;padding:7px 8px;border-radius:11px}.y-tiles .m-tile b{font-size:15px;letter-spacing:-.01em}.y-tiles .m-tl{font-size:11px;gap:4px}.y-tiles .m-tl i{width:7px;height:7px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
 .y-row.hard .y-mo b{color:var(--orange)}.y-row.short .y-mo b{color:var(--red)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
@@ -1506,6 +1507,9 @@ const Store = {
     state.meta.start = start; state.meta.savLog = savLog; render();
     if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { start, savLog }));
     ls.set('bf.meta', state.meta); return true; },
+  saveNets(start){ state.meta.start = start; render();
+    if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { start }));
+    ls.set('bf.meta', state.meta); return true; },
   saveSplit(split){ state.meta.split = split; render();
     if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { split }));
     ls.set('bf.meta', state.meta); return true; },
@@ -1968,7 +1972,7 @@ function yearStrategy(){
   ].join('');
   return `<section class="card y-strat"><div class="y-strat-h"><button class="pill ${MI.mode.tone} press" data-act="mode-info">Mode ${MI.mode.label}</button><span class="muted small">choisi par Jet sur les 12 prochains mois</span></div>
     <p class="y-why">${why}</p><ul class="y-steps">${steps}</ul>
-    <div class="y-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Ma réserve</button></div></section>`;
+    <div class="y-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Ma réserve</button><button class="btn gray press" data-act="nets-open">Mes renforts</button></div></section>`;
 }
 /** Détail d'un des 4 chiffres (mêmes groupes que Mon mois). */
 function detHTML(det, k, close){
@@ -2235,13 +2239,14 @@ function moveCat(id, dir){
   const kindBase = CATS[ids[0]].kind==='income' ? 5000 : 0;
   ids.forEach((x, n) => { const o = kindBase + n*10; if(CATS[x].order !== o) Store.saveCat(x, { ...catDocBase(x), order:o, hidden:CATS[x].hidden }); });
 }
+const netsEntry = () => `<button class="card save-card press" data-act="nets-open" style="text-align:left;width:100%"><span class="save-ic">${ic('card')}</span><span class="grow"><strong>Mes renforts</strong><br><span class="muted small">Carte de crédit et épargne perso, pour les mois difficiles</span></span><span class="chev">${ic('chev')}</span></button>`;
 function viewFoyer(){
   const fb = !!(F && state.hid), m = state.meta, f = state.form;
   const nameForm = `<section class="card"><div class="card-h"><h2>Nom du foyer</h2></div>
     <form class="inline" id="name-form" novalidate><input class="inp" id="h-name" maxlength="40" value="${esc(f['h-name'] ?? (m.name||''))}" aria-label="Nom du foyer" style="box-shadow:none;background:var(--fill2)">
     <button class="btn tint press" type="submit">Enregistrer</button></form></section>`;
   if(!fb){
-    return `${header(esc(state.meta.name||'Bud Jet'), 'Réglages', false)}<div class="stack">${tplEntry()}${catsEntry()}${nameForm}
+    return `${header(esc(state.meta.name||'Bud Jet'), 'Réglages', false)}<div class="stack">${tplEntry()}${netsEntry()}${catsEntry()}${nameForm}
       <section class="card"><div class="card-h"><h2>${state.mode==='cloud' ? 'Budget partagé' : 'Données sur cet appareil'}</h2></div>
       <p class="muted" style="margin:0">${state.mode==='cloud'
         ? "Cet aperçu se partage depuis le menu Partager de la page : ajoute ton ou ta partenaire en accès Contributeur. Pour l'appli installable avec comptes et code d'invitation, ouvre la version en ligne."
@@ -2274,6 +2279,7 @@ function viewFoyer(){
     </section>
     ${tplEntry()}
     ${people().length > 1 ? `<button class="card save-card press" data-act="split-open" style="text-align:left;width:100%"><span class="save-ic">${ic('users')}</span><span class="grow"><strong>Partage du pot commun</strong><br><span class="muted small">${SPLIT_MODES[(state.meta.split || {}).mode] || 'À parts égales'} · combien chacun verse sur le compte commun</span></span><span class="chev">${ic('chev')}</span></button>` : ''}
+    ${netsEntry()}
     ${helpEntry()}
     ${catsEntry()}
     ${isAdmin() ? adminEntry() : ''}
@@ -3039,13 +3045,20 @@ function openSD(){
     <div class="sd-f"><label>Réserve aujourd'hui<small>Comptes épargne, prime ou somme reçue d'un coup${days != null ? ` · dernière mise à jour il y a ${days} jour${days > 1 ? 's' : ''}` : ''}</small><input class="inp" id="st-sav" inputmode="decimal" placeholder="0 €" value="${st.sav ? Math.round(st.sav) : ''}"></label>
     <label>Dettes à rembourser<small>Découvert, carte de crédit pas encore prélevée</small><input class="inp" id="st-debt" inputmode="decimal" placeholder="0 €" value="${st.debt ? Math.round(st.debt) : ''}"></label>
     ${multi ? `<label>La dette est sur le compte de<select class="inp" id="st-who"><option value="">Partagée entre nous</option>${people().map(u => `<option value="${esc(u)}"${st.who === u ? ' selected' : ''}>${esc(firstName(u))}</option>`).join('')}</select></label>` : ''}</div>
-    <details class="f-more sd-nets"${Object.values(st.ps).some(v => v > 0) || Object.values(st.cl).some(v => v > 0) ? ' open' : ''}><summary>Renforts pour les mois difficiles : carte de crédit et épargne perso</summary>
-      <p class="muted small" style="margin:4px 0 8px">Seulement si la réserve ne suffit pas. D'abord la carte (si le mois suivant peut la rembourser), puis l'épargne perso, remboursée par le foyer dès que possible.</p>
-      <div class="sd-f">${(multi ? people() : ['all']).map(u => { const n = multi ? ` ${deN(esc(firstName(u)))}` : '';
-        return `<label>Épargne perso${n}<small>Compte à soi, pas compris au-dessus</small><input class="inp" id="st-ps-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.ps[u] ? Math.round(st.ps[u]) : ''}"></label>
-        <label>Plafond de la carte${n}<small>Ce qu'on accepte d'y mettre au maximum</small><input class="inp" id="st-cl-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.cl[u] ? Math.round(st.cl[u]) : ''}"></label>`; }).join('')}</div></details>
     <button class="btn primary block press" data-act="start-save">Enregistrer</button>
+    <button class="link small" data-act="nets-open">Mes renforts : carte de crédit et épargne perso ›</button>
     ${MI.key === 'serre' ? '<button class="link small" data-act="keep-open">Choisir l\'épargne et les envies qu\'on garde</button>' : ''}`);
+}
+/** Mes renforts : plafond de carte et épargne perso de chacun, utilisés seulement si la réserve ne suffit pas. */
+function openNets(){
+  const st = startPoint(), multi = people().length >= 2, U = multi ? people() : ['all'];
+  jetPanelRaw(`<h2 class="jet-title">Mes renforts</h2>
+    <p class="jet-text">Ils servent seulement quand la réserve ne suffit pas pour un mois difficile : d'abord la carte de crédit, si le mois suivant peut la rembourser (elle est prélevée sur le compte privé le mois suivant), puis l'épargne perso, remboursée par le foyer dès que possible${multi ? ', selon la règle du commun' : ''}. Ils ne changent jamais le mode.</p>
+    ${U.map(u => { const n = multi ? ` ${deN(esc(firstName(u)))}` : '';
+      return `<div class="sd-f nets-p">${multi ? `<div class="nets-who">${avatar(u, 'sm')}<b>${esc(firstName(u))}</b></div>` : ''}
+        <label>Plafond de la carte${n}<small>Le maximum que tu acceptes d'y mettre un mois difficile</small><input class="inp" id="st-cl-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.cl[u] ? Math.round(st.cl[u]) : ''}"></label>
+        <label>Épargne perso${n}<small>Son compte à soi, en dehors de la réserve commune</small><input class="inp" id="st-ps-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.ps[u] ? Math.round(st.ps[u]) : ''}"></label></div>`; }).join('')}
+    <button class="btn primary block press" data-act="nets-save">Enregistrer</button>`);
 }
 /** Ce qu'on peut retirer pour combler un manque : les lignes gardées, celles qui libèrent le plus avant le mois difficile d'abord. */
 function shortageFixes(MP){
@@ -3062,7 +3075,7 @@ function netsCard(MP){
     ...n.pers.filter(([, a]) => a > 0.5).map(([u, a]) => `l'épargne${nmE(u)} (<b class="num">${eur(a, 0)}</b>)`)];
   const MPn = n.now ? MP : monthPlan(n.off), back = MPn.nets.back;
   return `<section class="card m-net"><div class="m-short-h">${jet('reflechit', 44)}<div><b>${n.now ? 'Ce mois-ci' : MONTHS_CAP(n.month)} passe grâce aux renforts</b><span>On utilise ${parts.join(' et ')}.${back ? ` L'épargne est remboursée d'ici ${MONTHS_L[back.month]} ${back.year} : d'ici là, pas de reste à dépenser.` : ''}</span></div></div>
-    <div class="m-short-a"><button class="btn gray press" data-act="sd-open">Ma réserve</button></div></section>`;
+    <div class="m-short-a"><button class="btn gray press" data-act="nets-open">Mes renforts</button></div></section>`;
 }
 function shortageCard(MP){
   const w = MP.warn[0]; if(!w) return netsCard(MP);
@@ -4377,6 +4390,11 @@ document.addEventListener('click', async e => {
       await Store.save({ ...l, keep: on }); const after = Math.round(moisTotals(monthPlan(0), 'tout').rest);
       toast(on ? `${l.label} gardée : reste ${eur(before, 0)} → ${eur(after, 0)}` : `${l.label} n'est plus gardée${monthPlan(0).warn.length ? '' : ' : ça passe ✓'}`); return; }
     case 'keep-open': openKeepSheet(); return;
+    case 'nets-open': openNets(); return;
+    case 'nets-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)), U = people().length >= 2 ? people() : ['all'], ps = {}, cl = {};
+      U.forEach(u => { const a = v(`#st-ps-${CSS.escape(u)}`), b = v(`#st-cl-${CSS.escape(u)}`); if(a) ps[u] = a; if(b) cl[u] = b; });
+      const sv = { sav:0, debt:0, ...(state.meta.start || {}) }; delete sv.ps; delete sv.cl; if(Object.keys(ps).length) sv.ps = ps; if(Object.keys(cl).length) sv.cl = cl;
+      closeSheet(); await Store.saveNets(sv); toast('Renforts enregistrés : le plan est adapté'); return; }
     case 'bsort': state.bSort = d.k; ls.set('bf.bsort', d.k); render(); return;
     case 'bq-clear': { state.bq = ''; const i = $('#b-q'); if(i){ i.value = ''; i.focus(); } const L = $('#b-list'); if(L) L.innerHTML = budgetList(state.budgetKind); const x = $('.b-x'); if(x) x.hidden = true; return; }
     case 'mode-info': openModeInfo(); return;
@@ -4387,8 +4405,7 @@ document.addEventListener('click', async e => {
     case 'mtile': state.mTile = state.mTile === d.k ? null : d.k; render(); return;
     case 'start-tog': e.preventDefault(); state.startOpen = !state.startOpen; render(); return;
     case 'start-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)); const sv = { sav: v('#st-sav'), debt: v('#st-debt'), at: Date.now() }; const w = $('#st-who')?.value; if(w) sv.who = w;
-      const U = people().length >= 2 ? people() : ['all'], ps = {}, cl = {}; U.forEach(u => { const a = v(`#st-ps-${CSS.escape(u)}`), b = v(`#st-cl-${CSS.escape(u)}`); if(a) ps[u] = a; if(b) cl[u] = b; });
-      if(Object.keys(ps).length) sv.ps = ps; if(Object.keys(cl).length) sv.cl = cl;
+      const old = state.meta.start || {}; if(old.ps) sv.ps = old.ps; if(old.cl) sv.cl = old.cl;   // les renforts se règlent dans leur propre fiche
       state.startOpen = false; closeSheet(); await Store.saveStart(sv); toast(sv.sav || sv.debt ? 'Enregistré : le plan est adapté' : 'Épargne et dettes effacées'); return; }
     case 'prop-add': { openSheet(null, 'expense'); Object.assign(sheet, { label: d.label, amountStr: String(d.amt), cat: 'epargne', catTouched: true }); $('#sheet').innerHTML = sheetHTML(false); bindSheet(); return; }
     case 'guide-ok': ls.set('bf.guide', true); render(); return;
