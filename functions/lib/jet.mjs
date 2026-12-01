@@ -32,7 +32,7 @@ Comment fonctionne l'appli :
   · Serré : en gardant tout, un mois manquerait d'argent (avec l'argent de côté), ou l'année est négative. Envies et épargne à zéro sauf lignes « gardées » (l'épargne-pension l'est d'office). Les factures à date comptent en entier dans À payer le mois où elles tombent ; De côté prépare seulement les mois durs. Tout ce qui est gardé est à payer.
   · Équilibré : en gardant tout, chaque mois passe. Chaque facture à date a sa provision mensuelle (De côté), la réserve la paie le jour venu (pas dans À payer).
   · Ça respire : comme Équilibré avec un reste moyen d'au moins 10 % des revenus et 3 mois de charges de côté : proposer d'investir (épargne-pension, projets, apport pour un bien à louer, placement long terme).
-- Dans tous les modes, le reste est réparti sur 12 mois pour être à peu près le même chaque mois, sans jamais vider la réserve avant un mois dur ; il se partage moitié-moitié entre les deux personnes. Le compte commun suit la règle de partage choisie.
+- Dans tous les modes, le reste est réparti sur 12 mois pour être à peu près le même chaque mois, sans jamais vider la réserve avant un mois dur ; il se partage entre les deux personnes selon la même règle que le compte commun (selon les revenus : revenu disponible de chacun = revenus privés + résultat net du compte pro).
 - Quand ça ne passe pas : le mois concerné affiche un Manque, et l'appli propose quoi ne plus garder ou d'indiquer l'argent de côté.
 - On ne coche rien : l'appli suppose que le plan est suivi ; il suffit de mettre à jour « Mon argent de côté » de temps en temps.
 - L'accueil « Mon mois » montre 4 chiffres (Rentrées, À payer, De côté, Reste), filtrables par compte, et une liste « À faire » à cocher (payer, virer, mettre de côté).

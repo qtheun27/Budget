@@ -2638,7 +2638,7 @@ function jetPanelRaw(inner){
      tombent, envies, épargne ;
    - « De côté » = uniquement l'argent mis dans la réserve pour les mois suivants, réparti sur 12 mois pour que le reste
      soit à peu près le même chaque mois ;
-   - le reste se partage moitié-moitié entre les membres (le compte commun, lui, suit la règle de partage choisie).
+   - le reste se partage selon la même règle que le compte commun (à parts égales, selon les revenus ou personnalisé).
    Le mode :
    - Serré : en gardant tout, l'argent manquerait un mois (avec l'argent déclaré de côté), ou l'année est négative.
      Alors les envies et l'épargne non gardées passent à zéro.
@@ -2681,7 +2681,7 @@ function engineSeq(zero, N){
   N = Math.max(N, 2 * H_SERRE + 1);   // on regarde aussi l'année suivante, pour ne jamais vider la réserve avant ses mois durs
   const key = `${zero}|${N}`; if(seqStore.map[key]) return seqStore.map[key];
   const multi = people().length >= 2, pct = personShares(), persons = multi ? people() : ['all'], st = startPoint();
-  const owner = c => multi ? c.uid : 'all', half = 1 / persons.length;
+  const owner = c => multi ? c.uid : 'all', part = u => multi ? pct[u] : 1;   // le reste suit la même règle que le compte commun
   const R = [], cols = [];
   for(let o = 0; o < N; o++){ const sc = cashCols(planColumns(o), zero), r = {}; persons.forEach(u => r[u] = 0);
     sc.forEach(x => { if(x.c.key === 'common' && multi) persons.forEach(u => r[u] += x.net * pct[u]); else r[owner(x.c)] += x.net; });
@@ -2706,7 +2706,7 @@ function engineSeq(zero, N){
     B = B + rh[k] - free; hs.push({ free, B, short, hardMonth: hard });
   }
   const seq = {};
-  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = (hs[k].free - hs[k].short) * half;
+  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = (hs[k].free - hs[k].short) * part(u);
     return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, short: hs[k].short, debtNow: d, hardMonth: hs[k].hardMonth }; }); });
   return (seqStore.map[key] = { seq, cols, raw, rh, hs });
 }

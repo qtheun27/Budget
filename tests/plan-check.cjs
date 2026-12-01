@@ -15,7 +15,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
       const wNow = MP.warn[0] && MP.warn[0].now;
       if(MP.MI.key!=='serre') chk(!MP.warn.length, `${tag} : mode ${MP.MI.key} mais un manque est annoncé`);
-      if(MP.free.length===2 && !wNow) chk(Math.abs(MP.free[0].free-MP.free[1].free) < 2, `${tag} : le reste n'est pas partagé moitié-moitié (${Math.round(MP.free[0].free)} / ${Math.round(MP.free[1].free)})`);
+      if(MP.free.length===2 && !wNow){ const sh=personShares(), tot=MP.free[0].free+MP.free[1].free; if(tot>5) chk(Math.abs(MP.free[0].free - tot*sh[MP.free[0].uid]) < 2, `${tag} : le reste ne suit pas la règle du commun (${Math.round(MP.free[0].free)} / ${Math.round(MP.free[1].free)}, attendu ${Math.round(sh[MP.free[0].uid]*100)} %)`); }
       const payJ = JSON.stringify(moisDetail(MP,'tout','pay')), sideJ = JSON.stringify(moisDetail(MP,'tout','side'));
       if(MP.MI.key==='serre') MP.bills.forEach(b=>chk(payJ.includes(JSON.stringify(b.l.label)), `${tag} : la facture « ${b.l.label} » du mois n'est pas dans À payer (Serré)`));
       else { MP.bills.forEach(b=>chk(!payJ.includes(JSON.stringify(b.l.label)), `${tag} : en ${MP.MI.key}, la facture « ${b.l.label} » est dans À payer au lieu d'être payée par la réserve`));
