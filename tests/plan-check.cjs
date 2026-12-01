@@ -10,10 +10,12 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   const run=(label, lines, start)=>{ state.lines=lines; state.meta.start=start; reset();
     for(let off=0; off<=11; off++){ const MP=monthPlan(off), T=moisTotals(MP,'tout'), F=sum(MP.free,f=>f.free), tag=`${label} · ${MP.MI.key} · mois+${off}`;
       chk(Math.abs(T.inc-T.pay-T.side-T.rest)<1, `${tag} : rentrées − à payer − de côté ≠ reste`);
-      chk(Math.abs(T.rest-F)<2, `${tag} : reste ${Math.round(T.rest)} ≠ libre des personnes ${Math.round(F)}`);
+      chk(Math.abs(T.rest-F)<0.5, `${tag} : reste ${Math.round(T.rest)} ≠ libre des personnes ${Math.round(F)}`);
       chk(Math.abs(sum(MP.accounts,a=>a.rest)-F)<2, `${tag} : somme des restes par compte ≠ libre`);
       MP.accounts.filter(a=>a.key==='common'||a.c.pro).forEach(a=>chk(Math.abs(a.rest)<2, `${tag} : ${a.name} devrait finir à 0, pas ${Math.round(a.rest)}`));
       const wNow = MP.warn[0] && MP.warn[0].now;
+      chk(wNow || T.rest >= -0.5, `${tag} : Manque de ${Math.round(-T.rest)} € affiché sans vrai manque (arrondi)`);
+      MP.accounts.forEach(a=>chk(wNow || snap0(a.rest) >= -0.5, `${tag} : ${a.name} affiche un manque de ${(-a.rest).toFixed(2)} € (arrondi)`));
       if(MP.MI.key!=='serre') chk(!MP.warn.length, `${tag} : mode ${MP.MI.key} mais un manque est annoncé`);
       if(MP.free.length===2 && !wNow){ const sh=personShares(), tot=MP.free[0].free+MP.free[1].free; if(tot>5) chk(Math.abs(MP.free[0].free - tot*sh[MP.free[0].uid]) < 2, `${tag} : le reste ne suit pas la règle du commun (${Math.round(MP.free[0].free)} / ${Math.round(MP.free[1].free)}, attendu ${Math.round(sh[MP.free[0].uid]*100)} %)`); }
       const payJ = JSON.stringify(moisDetail(MP,'tout','pay')), sideJ = JSON.stringify(moisDetail(MP,'tout','side'));
@@ -67,6 +69,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
     run('filets carte + épargne', base, {sav:0,debt:0,ps:{[a]:0,[z]:5000},cl:{[a]:1000,[z]:1000}});
     run('filets épargne seule', base, {sav:500,debt:0,ps:{[z]:5000}});
     run('filets carte seule', base, {sav:0,debt:0,cl:{[a]:1500}});
+    for(const [p1,p2,c1,c2] of [[0,5000,1000,1000],[0,4321,733,1187],[1500,2500,0,950],[300,7000,1234,0],[0,5000,500,1500]]) run(`renforts ${p1}/${p2}/${c1}/${c2}`, base, {sav:0,debt:0,ps:{[a]:p1,[z]:p2},cl:{[a]:c1,[z]:c2}});
     run('filets gros', base, {sav:0,debt:0,ps:{[a]:20000,[z]:20000},cl:{[a]:3000,[z]:3000}}); }
   run('dette d\'une personne 800', base, {sav:0,debt:800,who:D.household.members[0]});
   // garder chaque ligne : le reste baisse exactement de son montant mensuel (quand il n'y a pas d'alerte)

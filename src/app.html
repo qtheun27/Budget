@@ -2891,16 +2891,31 @@ function monthPlan(off = 0){
         toRes[a.key] -= m; det[a.key].push({ t:`Moins ce qui va directement vers ${nm(n)}`, a:-m });
         toRes[n.key] += m; det[n.key].push({ t:`Reçu directement de ${nm(a)}`, a:m }); }); }); }
   P.cols.forEach(c => { const v = toRes[c.key] || 0; if(v > 0.5) add(c, RES, v, c.uid, det[c.key]); else if(v < -0.5) add(RES, c, -v, c.uid, det[c.key].map(x => ({ ...x, a: -x.a }))); });
-  const accounts = cols0.map(x => { const c = x.c, tin = sum(tr.filter(t => t.to.key === c.key), t => t.a), tout = tr.filter(t => t.from.key === c.key);
+  const build = () => cols0.map(x => { const c = x.c, tin = sum(tr.filter(t => t.to.key === c.key), t => t.a), tout = tr.filter(t => t.from.key === c.key);
     const debtHere = !c.pro && c.key !== 'common' ? (out[owner(c)]?.debtNow || 0) : 0;
     const inc = c.inc + tin, cardDue = c.key === pvOf(owner(c)).key && !c.pro && c.key !== 'common' ? (out[owner(c)]?.cardDue || 0) : 0;
     const pay = (zero ? x.pay : x.payL) + debtHere + cardDue + sum(tout.filter(t => !isExt(t.to)), t => t.a), side = x.side0 + sum(tout.filter(t => isExt(t.to)), t => t.a);
     return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side, cur:x.cur, bills: zero ? x.bills : [], billsRes: zero ? [] : x.bills, saves:x.saves, debt:debtHere, cardDue }; });
+  // Les virements sont arrondis à l'euro. L'écart d'arrondi (quelques euros au plus) est absorbé pour que chaque compte tombe juste :
+  // le commun et le pro finissent à 0 (via le virement d'une personne), le privé finit exactement sur son libre (via la réserve ou l'épargne perso).
+  { const target = {}; persons.forEach(u => { const k = pvOf(u).key; target[k] = (target[k] || 0) + out[u].free; });
+    const fix = (a, pick) => { const err = a.rest - (target[a.key] || 0); if(Math.abs(err) < 0.01 || Math.abs(err) > 5) return false;
+      const tOut = tr.find(t => t.from.key === a.key && pick(t.to) && t.a + err >= 1), tIn = tr.find(t => t.to.key === a.key && pick(t.from) && t.a - err >= 1);
+      if(tOut){ tOut.a += err; tOut.det[tOut.det.length - 1].a += err; return true; } if(tIn){ tIn.a -= err; tIn.det[tIn.det.length - 1].a -= err; return true; } return false; };
+    const isPv = c => !isExt(c) && c.key !== 'common' && !c.pro;
+    for(let n = 0; n < 3; n++){
+      const hasExt = c => tr.some(t => (t.from.key === c.key && isExt(t.to)) || (t.to.key === c.key && isExt(t.from)));
+      build().filter(a => !isPv(a.c)).forEach(a => fix(a, isExt) || fix(a, c => isPv(c) && hasExt(c)) || fix(a, isPv));   // commun et pro finissent à 0
+      build().filter(a => isPv(a.c)).forEach(a => fix(a, isExt) || fix(a, c => c.key === 'common')); }  // le privé finit sur son libre
+    // s'il reste quelques centimes (aucun virement vers la réserve ce mois-là), ils vont au libre de la personne
+    build().filter(a => isPv(a.c)).forEach(a => { const err = a.rest - (target[a.key] || 0); if(Math.abs(err) < 0.01 || Math.abs(err) > 5) return;
+      const u = persons.find(x => pvOf(x).key === a.key); if(u) out[u].free += err; }); }
+  const accounts = build();
   const netInfo = { card: persons.filter(u => out[u].cardIn > 0.5).map(u => ({ uid:u, a:out[u].cardIn })), pers: persons.filter(u => out[u].persIn > 0.5).map(u => ({ uid:u, a:out[u].persIn })), back: null, next: null };
   { const owed = k => sum(Object.values(SQ.hs[k]?.owe || {}), v => v); if(owed(off) > 0.5){ for(let j = off + 1; j < SQ.hs.length; j++) if(owed(j) < 0.5){ netInfo.back = budgetPeriod(j); break; } }
     for(let j = off; j < SQ.hs.length && j <= off + H_SERRE; j++){ const x = SQ.hs[j]; const c = sum(Object.values(x.cardUse), v => v), p = sum(Object.values(x.persUse), v => v);
       if(c + p > 0.5){ netInfo.next = { off:j, month: budgetPeriod(j).month, now: j === off, card: Object.entries(x.cardUse), pers: Object.entries(x.persUse), a: c + p }; break; } } }
-  const free = persons.map(u => ({ uid: u === 'all' ? null : u, free: out[u].free }));
+  const free = persons.map(u => ({ uid: u === 'all' ? null : u, free: Math.abs(out[u].free) < 1 ? 0 : out[u].free }));
   return { MI, P, off, accounts, transfers: tr, bills, free, warn, out, nets: netInfo, owe: h.owe, debtTot: sum(Object.values(out), o => o.debtNow) };
 }
 /** Recherche et tri de l'onglet Budget. */
@@ -3093,12 +3108,14 @@ const isExt = c => c.key === RES.key || !!c.ext;
 const accLabel = (c, multi) => c.ext ? c.name : c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)}${c.pro ? ' pro' : ''}` : (c.pro ? 'Pro' : 'Privé');
 const accChip = (c, multi) => c.ext ? `<span class="avatar sm mc-ic res">${ic(c.ext === 'card' ? 'card' : 'jar', 2)}</span>` : c.key === RES.key ? `<span class="avatar sm mc-ic res">${ic('jar', 2)}</span>` : c.key === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span>` : (multi && c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm mc-ic">${ic(c.pro ? 'case' : 'user', 2)}</span>`);
 const trDone = (MP, t) => { const c = MP.P.cols.find(x => x.key === t.from.key); return !!state.deposits[MP.MI.key !== 'serre' && t.to.key === RES.key && c && c.prov > 0.5 ? depId(MP.P.per, c) : trId(MP.P.per, t)]; };
+/** Moins d'un euro (arrondis) : ni reste ni manque. */
+const snap0 = v => Math.abs(v) < 1 ? 0 : v;
 function moisTotals(MP, scope){
   const A = MP.accounts, internal = MP.transfers.filter(t => !isExt(t.from) && !isExt(t.to));
-  if(scope !== 'tout'){ const a = A.find(x => x.key === scope) || A[0]; return { inc:a.inc, pay:a.pay, side:a.side, rest:a.rest, a }; }
+  if(scope !== 'tout'){ const a = A.find(x => x.key === scope) || A[0]; return { inc:a.inc, pay:a.pay, side:a.side, rest:snap0(a.rest), a }; }
   const inc = sum(A, a => a.c.inc) + sum(MP.transfers.filter(t => isExt(t.from) && !isExt(t.to)), t => t.a);
   const pay = sum(A, a => a.pay) - sum(internal, t => t.a), side = sum(A, a => a.side) - 0;
-  return { inc, pay, side, rest: inc - pay - side };
+  return { inc, pay, side, rest: snap0(inc - pay - side) };
 }
 /** Détail d'un des 4 chiffres : des groupes (par compte ou par nature), chacun avec ses lignes exactes. */
 function moisDetail(MP, scope, k){
