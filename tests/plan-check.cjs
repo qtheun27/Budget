@@ -41,7 +41,7 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       MP.transfers.forEach(t=>chk(t.a>=1 && isFinite(t.a), `${tag} : virement invalide ${t.a}`));
       if(off===0){ const j=jetLine(MP), want=eur(Math.max(0,Math.round(T.rest)),0); chk(MP.warn.length || j.includes(want), `${tag} : Jet annonce un autre reste que ${want}`); }
       // filets : la carte utilisée revient dans À payer le mois suivant ; tant que l'épargne perso n'est pas remboursée, pas de reste
-      if(start && (start.ps || start.cl)){ const SQ=engineSeq(MP.MI.key==='serre', off+H_SERRE+1), h=SQ.hs[off], hp=off?SQ.hs[off-1]:null, st=startPoint();
+      if(start && (start.ps || start.cl)){ const SQ=engineSeq(planZero(), off+H_SERRE+1), h=SQ.hs[off], hp=off?SQ.hs[off-1]:null, st=startPoint();
         Object.entries(h.cardUse).forEach(([u,a])=>{ chk(a <= (st.cl[u]||0)+0.5, `${tag} : carte de ${u} au-delà du plafond (${Math.round(a)})`); chk(a <= Math.max(0, SQ.rh[off+1])+0.5, `${tag} : carte non remboursable le mois suivant`); });
         if(hp) Object.entries(hp.cardUse).forEach(([u,a])=>{ if(a<0.5) return; const acc=MP.accounts.find(x=>!x.c.pro && x.key!=='common' && (people().length<2 || x.c.uid===u));
           chk(acc && Math.abs(acc.cardDue - a) < 1 && JSON.stringify(moisDetail(MP,'tout','pay')).includes('Carte de crédit (prélevée)'), `${tag} : la carte du mois dernier (${Math.round(a)}) n'est pas prélevée ce mois-ci`); });
@@ -77,7 +77,9 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   if(MP0.MI.key==='serre'){ const r0=moisTotals(MP0,'tout').rest;
     keepable().filter(l=>!keepsInSerre(l)).forEach(l=>{ const lines=base.map(x=>x.id===l.id?{...x,keep:true}:x); state.lines=lines; reset(); const MP=monthPlan(0), r1=moisTotals(MP,'tout').rest;
       const P0=planColumns(0), m = sum(P0.cols, c => sum([...c.r.cur, ...c.r.prov, ...c.r.save].filter(x=>x.l.id===l.id), x=>x.a)); run('garde '+l.label, lines, null);
-      if(!isProvision(l)) chk(MP.warn.length || Math.abs((r0-r1)-m) < 2, `garder « ${l.label} » (${Math.round(m)} €/mois) change le reste de ${Math.round(r0-r1)} €`);
+      // une ligne gardée ne coûte que pendant les mois en Serré (en Équilibré tout est gardé) : l'effort est réparti sur l'année
+      const nS = planModes().slice(0,12).filter(k=>k==='serre').length, exp = nS===12 ? m : null;
+      if(!isProvision(l)) chk(MP.warn.length || (exp!=null ? Math.abs((r0-r1)-m) < 2 : (r0-r1) > -0.5 && (r0-r1) <= m+2), `garder « ${l.label} » (${Math.round(m)} €/mois, ${nS} mois en Serré) change le reste de ${Math.round(r0-r1)} €`);
       else chk(r1 <= r0 + 0.5, `garder « ${l.label} » augmente le reste`); });
   }
   { const lines=base.map(x=>canKeep(x)?{...x,keep:true}:x); run('tout gardé', lines, null); }

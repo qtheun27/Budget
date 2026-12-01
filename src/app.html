@@ -1942,8 +1942,8 @@ function viewBudget(){
 
 /** Les 12 mois du plan (mêmes calculs que Mon mois). */
 function yearRows(){
-  const zero = modeInfo().key === 'serre', SQ = serreSeq(0);
-  return Array.from({ length: 12 }, (_, o) => { const MP = monthPlan(o), T = moisTotals(MP, 'tout'), h = SQ.hs[o];
+  const SQ = serreSeq(0);
+  return Array.from({ length: 12 }, (_, o) => { const MP = monthPlan(o), T = moisTotals(MP, 'tout'), h = SQ.hs[o], zero = MP.MI.key === 'serre';
     const fromRes = sum(MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)), t => t.a), nets = sum(MP.transfers.filter(t => t.from.ext), t => t.a);
     const big = MP.bills.slice().sort((a, b) => b.a - a.a), inc = sum(MP.accounts, a => a.c.inc);
     // ce que la réserve et les filets paient ce mois-ci, net de ce qu'on y met (en Équilibré, la réserve paie aussi les factures à date)
@@ -2767,11 +2767,12 @@ function cashCols(P, zero){
 function engineSeq(zero, N, nets = true){
   const base = engineKey(); if(seqStore.base !== base) seqStore = { base, map:{} };
   N = Math.max(N, 2 * H_SERRE + 1);   // on regarde aussi l'année suivante, pour ne jamais vider la réserve avant ses mois durs
-  const key = `${zero}|${N}|${nets}`; if(seqStore.map[key]) return seqStore.map[key];
+  const zAt = o => Array.isArray(zero) ? !!zero[Math.min(o, zero.length - 1)] : zero;   // un mode par mois (Serré = true)
+  const key = `${Array.isArray(zero) ? zero.map(Number).join('') : zero}|${N}|${nets}`; if(seqStore.map[key]) return seqStore.map[key];
   const multi = people().length >= 2, pct = personShares(), paid = potPaid(), persons = multi ? people() : ['all'], st = startPoint();
   const owner = c => multi ? c.uid : 'all', part = u => multi ? pct[u] : 1;   // le reste suit la même règle que le compte commun
   const R = [], cols = [];
-  for(let o = 0; o < N; o++){ const sc = cashCols(planColumns(o), zero), r = {}; persons.forEach(u => r[u] = 0);
+  for(let o = 0; o < N; o++){ const sc = cashCols(planColumns(o), zAt(o)), r = {}; persons.forEach(u => r[u] = 0);
     sc.forEach(x => { if(x.c.key === 'common' && multi) persons.forEach(u => r[u] += comShare(pct, paid, u, x.net)); else r[owner(x.c)] += x.net; });
     R.push(r); cols.push(sc); }
   const raw = R.map(x => persons.reduce((a, u) => a + x[u], 0)), rh = raw.slice();
@@ -2818,7 +2819,10 @@ function engineSeq(zero, N, nets = true){
     return { r: x[u], free, flow: x[u] - d - free + cIn - cOut + pIn, nets: cIn - cOut + pIn, B: hs[k].B, short: hs[k].short, debtNow: d, cardIn: cIn, cardDue: cOut, persIn: pIn, hardMonth: hs[k].hardMonth }; }); });
   return (seqStore.map[key] = { seq, cols, raw, rh, hs });
 }
-const serreSeq = off => engineSeq(modeInfo().key === 'serre', Math.max(off, 0) + H_SERRE + 1);
+/** Le mode de chaque mois du plan : celui prévu dans l'année (au-delà de 12 mois, le dernier prévu). */
+const planModes = () => { const P = modeInfo().path; return Array.from({ length: 2 * H_SERRE + 1 }, (_, o) => P[Math.min(o, P.length - 1)].key); };
+const planZero = () => planModes().map(k => k === 'serre');
+const serreSeq = off => engineSeq(planZero(), Math.max(off, 0) + H_SERRE + 1);
 /** Le mode, décidé sur le calcul « tout gardé ». */
 function modeInfo(){
   const k = engineKey(); if(modeCache.k === k) return modeCache.v;
@@ -2832,8 +2836,9 @@ function modeInfo(){
   const margin = sum(A.hs.slice(0, 12), h => h.free - h.short) / 12;
   const key = year < -0.5 || eff > 0.5 ? 'serre' : (margin >= income * 0.10 && st.sav >= fixed * 3 ? 'respire' : 'equilibre');
   // Les modes des mois à venir, si le plan est suivi : même test, en partant de la réserve prévue à ce moment-là.
-  const PS = engineSeq(key === 'serre', 25), PB = s0 => s0 === 0 ? st.sav - st.debt : Math.max(0, PS.hs[s0 - 1].B);
-  const testAt = s0 => { let B = PB(s0), low = B, y = 0; for(let j = s0; j < s0 + 12; j++){ B += raw[j]; y += raw[j]; low = Math.min(low, B); } return { low, y }; };
+  // (sans les renforts, qui ne changent jamais le mode ; et avec le reste de la dette encore à rembourser)
+  const PS = engineSeq(key === 'serre', 25, false), PB = s0 => s0 === 0 ? st.sav - st.debt : PS.hs[s0 - 1].B;   // négatif tant que le trou d'un mois difficile n'est pas comblé
+  const testAt = s0 => { const r = s0 === 0 ? raw : A.rh; let B = PB(s0), low = B, y = 0; for(let j = s0; j < s0 + 12; j++){ B += r[j]; y += r[j]; low = Math.min(low, B); } return { low, y }; };
   const modeAt = s0 => { if(s0 === 0) return key; const t = testAt(s0); if(t.low < -0.5 || t.y < -0.5) return 'serre';
     return t.y / 12 >= income * 0.10 && PB(s0) >= fixed * 3 ? 'respire' : 'equilibre'; };
   const path = Array.from({ length: 12 }, (_, s0) => { const p = budgetPeriod(s0); return { off:s0, month:p.month, year:p.year, key: modeAt(s0) }; });
@@ -2845,7 +2850,7 @@ function modeInfo(){
 }
 /** Argent de côté : ce qui est déjà promis aux mois à venir (réservé) et ce qui est vraiment libre. */
 function savingsInfo(){
-  const MI = modeInfo(), st = MI.st, A = engineSeq(MI.key === 'serre', H_SERRE + 1);
+  const MI = modeInfo(), st = MI.st, A = engineSeq(planZero(), H_SERRE + 1);
   const low = Math.min(st.sav, ...A.hs.slice(0, 12).map(h => h.B));
   const reserved = Math.max(0, Math.min(st.sav, st.sav - low)), free = Math.max(0, st.sav - reserved);
   // projection si le plan est suivi : argent de côté (réserve) + l'épargne versée chaque mois
@@ -2855,11 +2860,12 @@ function savingsInfo(){
 /** Plan du mois (off = décalage en mois) : comptes, virements, factures à payer, libre par personne. */
 function monthPlan(off = 0){
   off = Math.max(0, off);
-  const MI = modeInfo(), zero = MI.key === 'serre', P = planColumns(off), multi = people().length >= 2, st = MI.st;
+  const MI0 = modeInfo(), mk = planModes()[off], MI = mk === MI0.key ? MI0 : { ...MI0, key: mk, mode: MODES[mk] };   // les règles du mode prévu pour ce mois
+  const zero = mk === 'serre', P = planColumns(off), multi = people().length >= 2, st = MI.st;
   const nm = c => c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)} ${c.pro ? 'pro' : 'privé'}` : (c.pro ? 'Pro' : 'Privé');
   const pct = personShares(), paid = potPaid(), persons = multi ? people() : ['all'];
   const owner = c => multi ? c.uid : 'all';
-  const SQ = engineSeq(zero, off + H_SERRE + 1), cols0 = SQ.cols[off], out = {}, warn = [];
+  const SQ = engineSeq(planZero(), off + H_SERRE + 1), cols0 = SQ.cols[off], out = {}, warn = [];
   const bills = [];   // factures à date de ce mois (obligatoires, et envies comptées)
   cols0.forEach(x => x.bills.forEach(b => bills.push({ l:b.l, d:b.d, a:b.a, c:x.c, flex:!!b.flex })));
   bills.sort((a, b) => a.d - b.d);
