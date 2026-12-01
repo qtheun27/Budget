@@ -189,7 +189,7 @@ button.row:hover{background:var(--fill2)}
 .bar[aria-pressed="true"] i{background:var(--accent)}
 .bar.peak[aria-pressed="true"] i{background:var(--orange)}
 .bar span{font-size:11px;color:var(--fg2);font-weight:550;height:14px}
-.bar.neg>span:last-child{color:var(--red);font-weight:750}.bar.neg::after{content:'';position:absolute;bottom:-6px;width:5px;height:5px;border-radius:50%;background:var(--red)}
+.bar.peak>span:last-child{color:var(--orange);font-weight:750}.bar.neg>span:last-child{color:var(--red);font-weight:750}.bar.neg i:not(.inc){background:color-mix(in srgb,var(--red) 70%,transparent)}.bar.neg[aria-pressed="true"] i:not(.inc){background:var(--red)}
 .avgline{position:absolute;left:0;right:0;border-top:1.5px dashed var(--fg3);pointer-events:none}
 .avgline em{position:absolute;right:0;top:-19px;font-style:normal;font-size:11px;font-weight:600;color:var(--fg2);background:var(--card);padding:0 4px;border-radius:4px}
 .bars-wrap{position:relative;padding-bottom:20px}
@@ -413,7 +413,7 @@ button.row:hover{background:var(--fill2)}
 .y-why{margin:0;font-size:15px;line-height:1.45}.y-steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.y-steps .bad{color:var(--red)}
 .y-acts{display:flex;gap:8px;flex-wrap:wrap}.y-acts .btn{height:36px;padding:0 14px;font-size:14px}
 .y-months{margin-top:4px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
-.y-row.hard .y-mo b{color:var(--orange)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
+.y-row.hard .y-mo b{color:var(--orange)}.y-row.short .y-mo b{color:var(--red)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
 .y-in{color:var(--green);font-weight:600}.y-out{color:var(--orange);font-weight:600}
 .b-tools{display:flex;flex-direction:column;gap:10px;margin:0 0 4px}
 .b-search{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 12px;border-radius:12px;background:var(--fill);color:var(--fg2)}
@@ -1896,9 +1896,10 @@ function miniTimeline(){
   return `<a class="card press" href="#echeancier" style="text-decoration:none;color:inherit;display:block">
     <div class="card-h"><h2>12 prochains mois</h2><span class="chev">${ic('chev')}</span></div>
     <div style="display:grid;grid-template-columns:repeat(12,1fr);gap:4px;align-items:end;height:64px">
-      ${tl.map((m,i)=>`<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${m.out>(avg + 0.5)?'var(--orange)':'color-mix(in srgb,var(--accent) 35%,var(--fill))'}"></i>`).join('')}
+      ${(() => { const YR = yearRows(); return tl.map(m => { const r = YR.find(x => x.month === m.start.getMonth() && x.year === m.start.getFullYear());
+        return `<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${r?.heavy ? 'var(--orange)' : r?.short ? 'var(--red)' : 'color-mix(in srgb,var(--accent) 35%,var(--fill))'}"></i>`; }).join(''); })()}
     </div>
-    <div class="muted small" style="margin-top:10px">Mois le plus chargé : <b style="color:var(--fg)">${MONTHS_L[tl[peak].start.getMonth()]}</b>, ${eur(tl[peak].out,0)} de sorties pour une moyenne de ${eur(avg,0)}.</div></a>`;
+    <div class="muted small" style="margin-top:10px">En orange, les mois lourds : la réserve paie une partie des dépenses.</div></a>`;
 }
 
 function viewBudget(){
@@ -1929,12 +1930,15 @@ function yearRows(){
   const zero = modeInfo().key === 'serre', SQ = serreSeq(0);
   return Array.from({ length: 12 }, (_, o) => { const MP = monthPlan(o), T = moisTotals(MP, 'tout'), h = SQ.hs[o];
     const fromRes = sum(MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)), t => t.a), nets = sum(MP.transfers.filter(t => t.from.ext), t => t.a);
-    const big = MP.bills.slice().sort((a, b) => b.a - a.a);
-    return { o, MP, T, month: MP.P.month, year: MP.P.year, rest: T.rest, side: T.side, fromRes, nets, B: h.B, big, hard: fromRes - T.side > 0.5 || nets > 0.5 || T.rest < -0.5, zero }; });   // mois lourd : on reprend plus à la réserve qu'on n'y met
+    const big = MP.bills.slice().sort((a, b) => b.a - a.a), inc = sum(MP.accounts, a => a.c.inc);
+    // ce que la réserve et les filets paient ce mois-ci, net de ce qu'on y met (en Équilibré, la réserve paie aussi les factures à date)
+    const toRes = sum(MP.transfers.filter(t => t.to.key === RES.key), t => t.a), help = fromRes + nets + (zero ? 0 : sum(big, b => b.a)) - toRes;
+    const short = T.rest < -0.5, heavy = !short && help >= heavyMin(inc);
+    return { o, MP, T, month: MP.P.month, year: MP.P.year, rest: T.rest, side: T.side, fromRes, nets, help, inc, B: h.B, big, short, heavy, zero }; });
 }
 function yearStrategy(){
   const MI = modeInfo(), R = yearRows(), multi = people().length >= 2;
-  const restY = sum(R, r => Math.max(0, r.rest)), manque = R.filter(r => r.rest < -0.5), hard = R.filter(r => r.hard && r.rest >= -0.5);
+  const restY = sum(R, r => Math.max(0, r.rest)), manque = R.filter(r => r.short), hard = R.filter(r => r.heavy);
   const peakB = Math.max(MI.st.sav, ...R.map(r => r.B)), kept = keepable().filter(l => keepsInSerre(l));
   const mlist = A => A.map(r => MONTHS_L[r.month]).join(', ').replace(/, ([^,]*)$/, ' et $1');
   const why = MI.key === 'serre'
@@ -1942,7 +1946,7 @@ function yearStrategy(){
     : MI.key === 'respire' ? "Chaque facture à date est provisionnée tous les mois, la réserve paie les grosses factures, et la marge peut travailler pour vous (épargne-pension, projets, placement)."
     : "Chaque facture à date est provisionnée tous les mois et la réserve la paie le jour venu : le reste est à peu près le même chaque mois.";
   const steps = [
-    hard.length ? `<li><b>Mois lourds</b> : ${mlist(hard)}. ${hard.some(r => r.nets > 0.5) ? 'La réserve et les filets les couvrent' : 'La réserve les couvre'} ; on les prépare les mois d'avant.</li>` : '',
+    hard.length ? `<li><b>Mois lourds</b>, où la réserve${hard.some(r => r.nets > 0.5) ? ' et les filets paient' : ' paie'} une partie des dépenses : ${hard.map(r => `${MONTHS_L[r.month]} (${eur(r.help, 0)})`).join(', ').replace(/, ([^,]*)$/, ' et $1')}. On les prépare les mois d'avant.</li>` : '<li><b>Pas de mois lourd</b> : chaque mois paie ses dépenses.</li>',
     peakB > 0.5 ? `<li><b>Réserve</b> : elle monte jusqu'à ${eur(peakB, 0)} avant d'être utilisée, puis se reconstitue dans l'année.</li>` : '',
     manque.length ? `<li class="bad"><b>Ça ne passe pas</b> en ${mlist(manque)} : il manque ${eur(-sum(manque, r => r.rest), 0)} au total. Voir Mon mois pour quoi ne plus garder.</li>` : '',
     `<li><b>Reste à dépenser</b> : ${eur(restY, 0)} sur l'année, soit ${eur(restY / 12, 0)} par mois en moyenne${multi ? ', partagé selon la règle du commun' : ''}.</li>`,
@@ -1959,9 +1963,9 @@ function yearMonths(){
     if(r.nets > 0.5) n.push(`filets ${eur(r.nets, 0)}`);
     if(r.big.length) n.push(`${r.big.slice(0, 2).map(b => esc(b.l.label)).join(', ')}${r.big.length > 2 ? ` +${r.big.length - 2}` : ''}${r.zero ? '' : ' (payé par la réserve)'}`);
     return n.join(' · ') || 'Mois sans facture à date'; };
-  const mv = r => [r.side > 0.5 ? `<span class="y-in">+${eur(r.side, 0)} de côté</span>` : '', r.fromRes > 0.5 ? `<span class="y-out">−${eur(r.fromRes, 0)} de la réserve</span>` : ''].filter(Boolean).join(' · ');
+  const mv = r => [r.side > 0.5 ? `<span class="y-in">+${eur(r.side, 0)} de côté</span>` : '', r.fromRes > 0.5 ? `<span class="${r.heavy ? 'y-out' : ''}">−${eur(r.fromRes, 0)} de la réserve</span>` : ''].filter(Boolean).join(' · ');
   return `<section class="y-months"><div class="group-h"><span>Mois par mois</span><span class="muted small" style="text-transform:none;letter-spacing:0">touche pour ouvrir le mois</span></div>
-    <div class="list">${R.map(r => `<button class="row wide press y-row${r.hard ? ' hard' : ''}${r.o === sel ? ' sel' : ''}" data-act="goto-plan" data-off="${r.o}">
+    <div class="list">${R.map(r => `<button class="row wide press y-row${r.heavy ? ' hard' : r.short ? ' short' : ''}${r.o === sel ? ' sel' : ''}" data-act="goto-plan" data-off="${r.o}">
       <span class="y-mo"><b>${MONTHS[r.month].replace('.', '')}</b><small>${r.year}</small></span>
       <span style="min-width:0"><div class="t">${note(r)}</div><div class="s">${mv(r)}${r.B > 0.5 ? `${mv(r) ? ' · ' : ''}réserve ${eur(r.B, 0)}` : ''}</div></span>
       <span class="v num ${r.rest < -0.5 ? 'neg' : ''}">${r.rest < -0.5 ? '−' + eur(-r.rest, 0) : eur(Math.max(0, r.rest), 0)}<small>${r.rest < -0.5 ? 'manque' : 'reste'}</small></span></button>`).join('')}</div>
@@ -1976,7 +1980,7 @@ function viewTimeline(){
   const incs = [...m.incItems].sort(byDate);
   const peaks = tl.filter(x=>x.out > (avg + 0.5)).length;
   const diff = m.out - avg, solde = m.inc - m.out;
-  const negList = tl.filter(x => x.out - x.inc >= 0.5), negMonths = negList.length;   // même liste que les mois marqués en rouge sur le graphique
+  const YR = yearRows(), rowOf = x => YR.find(r => r.month === x.start.getMonth() && r.year === x.start.getFullYear());   // mêmes mois lourds que la stratégie
   const row = (i, sign) => `<button class="row press${i.date ? ' row-pay' : ''}" data-edit="${esc(i.l.id)}">${i.date ? `<span class="date-chip"><b>${i.date.getDate()}</b><span>${MONTHS[i.date.getMonth()].replace('.','')}</span></span>` : tile(i.l.cat)}
     <span style="min-width:0"><div class="t">${esc(i.l.label)}${partName(i.part)}${proLabel(i.l)}</div><div class="s">${i.date ? `${CATS[i.l.cat]?.label||'Divers'} · ${i.l.freq==='multi' ? 'mensuel' : FREQ[i.l.freq].label.toLowerCase()}` : `${freqText(i.l)} · réparti sur l'année`}</div></span>
     <span class="v num" style="${sign==='+'?'color:var(--green)':''}">${approx(i.l)}${sign}${eur(i.amt)}</span></button>`;
@@ -1987,13 +1991,12 @@ function viewTimeline(){
   ${yearStrategy()}
   <div class="grid">
     <section class="card">
-      <div class="card-h"><h2>Rentrées et sorties, avant la réserve</h2><span class="legend"><span><i class="dot" style="background:var(--green)"></i>Rentrées</span><span><i class="dot" style="background:var(--accent)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois chargé</span><span><i class="dot" style="background:transparent;border:1.5px dashed var(--fg3)"></i>Moyenne des sorties</span></span></div>
+      <div class="card-h"><h2>Rentrées et sorties, avant la réserve</h2><span class="legend"><span><i class="dot" style="background:var(--green)"></i>Rentrées</span><span><i class="dot" style="background:var(--accent)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois lourd</span>${YR.some(r => r.short) ? '<span><i class="dot" style="background:var(--red)"></i>Ça ne passe pas</span>' : ''}</span></div>
       <div class="bars-wrap"><div class="bars">
-        <div class="avgline" style="bottom:${avg/max*165 + 20}px"><em class="num">${eur(avg,0)}</em></div>
-        ${tl.map((x,i)=>`<button class="bar ${x.out>(avg + 0.5)?'peak':''}${x.out - x.inc >= 0.5 ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
+        ${tl.map((x,i)=>`<button class="bar${rowOf(x)?.heavy ? ' peak' : rowOf(x)?.short ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
           <span class="pair"><i class="inc" style="height:${Math.max(3, x.inc/max*165)}px"></i><i style="height:${Math.max(3, x.out/max*165)}px"></i></span><span>${MSHORT[x.start.getMonth()]}</span></button>`).join('')}
       </div></div>
-      <p class="muted small" style="margin:0">${negMonths ? `${negMonths} mois où les sorties dépassent les rentrées (en rouge) : ${negList.map(x => `${MONTHS_L[x.start.getMonth()]} −${eur(x.out - x.inc, 0)}`).join(', ')}. La réserve doit couvrir ces mois-là.` : peaks ? `${peaks} mois dépassent ta moyenne de sorties (en orange), mais tes rentrées les couvrent.` : 'Tes rentrées couvrent tes sorties tous les mois.'}</p>
+      <p class="muted small" style="margin:0">Les mêmes mois que la stratégie : en orange, les mois lourds, où la réserve paie une partie des dépenses. Les barres comparent rentrées et sorties de chaque mois civil, avant la réserve.</p>
     </section>
     ${yearMonths()}
   </div>
@@ -2697,6 +2700,8 @@ const engineKey = () => [today0().toDateString(), JSON.stringify(state.meta.star
   state.lines.map(l => `${l.id}:${l.amount}:${l.freq}:${l.due}:${l.end}:${l.keep}:${l.flex}:${l.who}:${l.pro}:${l.cat}:${l.payer}:${l.kind}:${JSON.stringify(l.parts || '')}:${l.updatedAt || ''}`).join()].join('|');
 let modeCache = { k:'', v:null }, serreCache = { k:'', v:null }, seqStore = { base:'', map:{} };
 /** Un mois, par compte : ce qui rentre et ce qui sort pour de bon. zero = mode Serré (envies et épargne non gardées à zéro). */
+/** Un mois est « lourd » quand la réserve (ou un filet) doit payer au moins 5 % de ses rentrées, et au moins 100 €. */
+const heavyMin = inc => Math.max(100, 0.05 * inc);
 function cashCols(P, zero){
   return P.cols.map(c => {
     const ok = l => !zero || keepsInSerre(l);
@@ -2742,7 +2747,7 @@ function engineSeq(zero, N, nets = true){
     for(let j = k; j <= E; j++){ c2 += j === k ? rk : rh[j]; level = Math.min(level, (c2 - (j === E ? target : 0)) / (j - k + 1)); }
     let free = Math.max(0, Math.min(level, B + rk)); let hard = null;
     if(tot(owe) > 0.5) free = 0;   // une avance d'épargne perso se rembourse avant tout reste
-    for(let j = k + 1; j <= k + H_SERRE && j < rh.length; j++) if(rh[j] < -0.5){ hard = budgetPeriod(j).month; break; }
+    for(let j = k + 1; j <= k + H_SERRE && j < rh.length; j++) if(rh[j] < -heavyMin(sum(cols[j], x => x.c.inc))){ hard = budgetPeriod(j).month; break; }
     // Manque réel : on ne reprend jamais à la réserve plus que ce qu'elle contient.
     const take = Math.max(0, free - rk), short0 = Math.max(0, take - Math.max(0, B));
     let rem = short0; const cardUse = {}, persUse = {}, repay = {};
