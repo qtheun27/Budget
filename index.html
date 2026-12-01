@@ -430,7 +430,11 @@ button.row:hover{background:var(--fill2)}
 .y-strat{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}.y-strat-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .y-why{margin:0;font-size:15px;line-height:1.45}.y-steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.y-steps .bad{color:var(--red)}
 .y-acts{display:flex;gap:8px;flex-wrap:wrap}.y-acts .btn{height:36px;padding:0 14px;font-size:14px}
-.y-months{margin-top:4px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
+.y-months{margin-top:4px}.y-list{display:flex;flex-direction:column;gap:10px}
+.y-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px}.y-ch{display:flex;justify-content:space-between;align-items:center}.y-ch .y-mo{flex-direction:row;align-items:baseline;gap:8px}.y-ch .y-mo b{font-size:17px}.y-ch .y-mo small{font-size:12.5px}
+.y-card.hard .y-mo b,.y-card.hard .y-mo small{color:var(--orange)}.y-card.short .y-mo b{color:var(--red)}.y-card.hard{border:1.5px solid color-mix(in srgb,var(--orange) 45%,transparent)}.y-card.short{border:1.5px solid rgba(224,64,63,.45)}
+.y-note{font-size:13px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.y-note .bad{color:var(--red);font-weight:650}
+.y-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.y-tiles .m-tile{min-height:0;padding:7px 8px;border-radius:11px}.y-tiles .m-tile b{font-size:15px;letter-spacing:-.01em}.y-tiles .m-tl{font-size:11px;gap:4px}.y-tiles .m-tl i{width:7px;height:7px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
 .y-row.hard .y-mo b{color:var(--orange)}.y-row.short .y-mo b{color:var(--red)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
 .y-in{color:var(--green);font-weight:600}.y-out{color:var(--orange);font-weight:600}
 .b-tools{display:flex;flex-direction:column;gap:10px;margin:0 0 4px}
@@ -1238,7 +1242,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796150221' || 0;
+const BUILD = +'1796150754' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1974,19 +1978,27 @@ function yearStrategy(){
     <p class="y-why">${why}</p><ul class="y-steps">${steps}</ul>
     <div class="y-acts">${MI.key === 'serre' ? '<button class="btn gray press" data-act="keep-open">Ce qu\'on garde</button>' : ''}<button class="btn gray press" data-act="sd-open">Mon argent de côté</button></div></section>`;
 }
+/** Détail d'un des 4 chiffres (mêmes groupes que Mon mois). */
+function detHTML(det, k, close){
+  return `<div class="m-det"><div class="m-det-h"><b>${{ inc:'Rentrées', pay:'À payer', side:'De côté', rest:'Reste' }[k]}</b>${close}</div>${det.length ? det.map(g => `<details class="m-dg"${det.length === 1 || k === 'rest' ? ' open' : ''}><summary><span>${esc(g.t)}</span><b class="num">${sgn(g.v)}</b>${ic('chev', 2.2)}</summary>
+    <div class="m-dl">${g.items.map(x => `<div class="m-det-r"><span>${esc(x.t)}${x.s ? `<small>${esc(x.s)}</small>` : ''}</span><b class="num">${sgn(x.v)}</b></div>`).join('')}</div></details>`).join('') : '<p class="muted small" style="margin:0">Rien ce mois-ci.</p>'}</div>`;
+}
 function yearMonths(){
-  const R = yearRows(), sel = Math.min(11, Math.max(0, state.month || 0)), multi = people().length >= 2;
+  const R = yearRows(), open = state.yOpen || {};
   const note = r => { const n = [];
-    if(r.rest < -0.5) n.push('<span class="bad">Ça ne passe pas</span>');
+    if(r.short) n.push('<span class="bad">Ça ne passe pas</span>');
     if(r.nets > 0.5) n.push(`filets ${eur(r.nets, 0)}`);
     if(r.big.length) n.push(`${r.big.slice(0, 2).map(b => esc(b.l.label)).join(', ')}${r.big.length > 2 ? ` +${r.big.length - 2}` : ''}${r.zero ? '' : ' (payé par la réserve)'}`);
     return n.join(' · ') || 'Mois sans facture à date'; };
-  const mv = r => [r.side > 0.5 ? `<span class="y-in">+${eur(r.side, 0)} de côté</span>` : '', r.fromRes > 0.5 ? `<span class="${r.heavy ? 'y-out' : ''}">−${eur(r.fromRes, 0)} de la réserve</span>` : ''].filter(Boolean).join(' · ');
-  return `<section class="y-months"><div class="group-h"><span>Mois par mois</span><span class="muted small" style="text-transform:none;letter-spacing:0">touche pour ouvrir le mois</span></div>
-    <div class="list">${R.map(r => `<button class="row wide press y-row${r.heavy ? ' hard' : r.short ? ' short' : ''}${r.o === sel ? ' sel' : ''}" data-act="goto-plan" data-off="${r.o}">
-      <span class="y-mo"><b>${MONTHS[r.month].replace('.', '')}</b><small>${r.year}</small></span>
-      <span style="min-width:0"><div class="t">${note(r)}</div><div class="s">${mv(r)}${r.B > 0.5 ? `${mv(r) ? ' · ' : ''}réserve ${eur(r.B, 0)}` : ''}</div></span>
-      <span class="v num ${r.rest < -0.5 ? 'neg' : ''}">${r.rest < -0.5 ? '−' + eur(-r.rest, 0) : eur(Math.max(0, r.rest), 0)}<small>${r.rest < -0.5 ? 'manque' : 'reste'}</small></span></button>`).join('')}</div>
+  const card = r => { const T = r.T, on = open.o === r.o ? open.k : null;
+    const tiles = [['inc', 'Rentrées', T.inc], ['pay', 'À payer', T.pay], ['side', 'De côté', T.side], ['rest', T.rest < -0.5 ? 'Manque' : 'Reste', T.rest]];
+    return `<section class="card y-card${r.heavy ? ' hard' : r.short ? ' short' : ''}">
+      <div class="y-ch"><span class="y-mo"><b>${MONTHS_L[r.month]}</b><small>${r.year}${r.heavy ? ' · mois lourd' : ''}</small></span><button class="link small" data-act="goto-plan" data-off="${r.o}">Ouvrir ›</button></div>
+      <div class="y-note">${note(r)}${r.B > 0.5 ? ` · réserve en fin de mois ${eur(r.B, 0)}` : ''}</div>
+      <div class="y-tiles">${tiles.map(([k, l, v]) => `<button class="m-tile press t-${k}${on === k ? ' on' : ''}${k === 'rest' && v < -0.5 ? ' neg' : ''}" data-act="ytile" data-off="${r.o}" data-k="${k}" aria-expanded="${on === k}"><span class="m-tl"><i></i>${l}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></button>`).join('')}</div>
+      ${on ? detHTML(moisDetail(r.MP, 'tout', on), on, `<button class="link small" data-act="ytile" data-off="${r.o}" data-k="${on}">Fermer</button>`) : ''}</section>`; };
+  return `<section class="y-months"><div class="group-h"><span>Mois par mois</span><span class="muted small" style="text-transform:none;letter-spacing:0">touche un chiffre pour le détail</span></div>
+    <div class="y-list">${R.map(card).join('')}</div>
     <p class="muted small" style="margin:8px 4px 0">Mois budgétaires, d'un salaire au suivant : les mêmes chiffres que dans Mon mois.</p></section>`;
 }
 function viewTimeline(){
@@ -4375,6 +4387,7 @@ document.addEventListener('click', async e => {
     case 'bsort': state.bSort = d.k; ls.set('bf.bsort', d.k); render(); return;
     case 'bq-clear': { state.bq = ''; const i = $('#b-q'); if(i){ i.value = ''; i.focus(); } const L = $('#b-list'); if(L) L.innerHTML = budgetList(state.budgetKind); const x = $('.b-x'); if(x) x.hidden = true; return; }
     case 'mode-info': openModeInfo(); return;
+    case 'ytile': { const o = +d.off; state.yOpen = state.yOpen && state.yOpen.o === o && state.yOpen.k === d.k ? null : { o, k: d.k }; render(); return; }
     case 'goto-plan': state.planOff = +d.off || 0; location.hash = '#accueil'; window.scrollTo({ top:0 }); return;
     case 'sd-open': openSD(); return;
     case 'mscope': state.mScope = d.k; state.mTile = null; render(); return;
