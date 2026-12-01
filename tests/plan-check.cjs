@@ -30,14 +30,27 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       if(MP.MI.key==='serre') MP.transfers.filter(t=>t.from.key===RES.key).forEach(()=>{});
       if(MP.MI.key==='serre') MP.accounts.forEach(a=>(a.cur||[]).forEach(x=>chk(!(isEnvie(x.l) && x.l.keep!==true), `${tag} : l'envie « ${x.l.label} » est comptée dans À payer`)));
       // « De côté » = seulement l'anticipation : virements vers la réserve (+ impôt estimé)
-      chk(Math.abs(T.side - sum(MP.transfers.filter(t=>t.to.key===RES.key),t=>t.a) - sum(MP.P.cols,c=>c.tax)) < 1.5, `${tag} : De côté ne correspond pas à ce qui part dans la réserve`);
+      chk(Math.abs(T.side - sum(MP.transfers.filter(t=>isExt(t.to) && !isExt(t.from)),t=>t.a) - sum(MP.P.cols,c=>c.tax)) < 1.5, `${tag} : De côté ne correspond pas à ce qui part dans la réserve`);
       MP.transfers.filter(t=>t.to.key===RES.key).forEach(t=>t.det.forEach(x=>chk(!/pargne/.test(x.t), `${tag} : de l'épargne part dans la réserve`)));
       if(MP.MI.key==='serre'){ const payTxt = JSON.stringify(moisDetail(MP,'tout','pay'));
         MP.P.cols.forEach(c=>c.r.bills.filter(x=>x.flex && !x.paid && x.l.keep===true).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)) , `${tag} : l'envie gardée « ${x.l.label} » du ${x.d.getDate()}/${x.d.getMonth()+1} n'est pas dans À payer`)));
         MP.P.cols.forEach(c=>c.r.save.filter(x=>keepsInSerre(x.l)).forEach(x=>chk(payTxt.includes(JSON.stringify(x.l.label)), `${tag} : l'épargne gardée « ${x.l.label} » n'est pas dans À payer`))); }
       MP.transfers.forEach(t=>chk(t.a>=1 && isFinite(t.a), `${tag} : virement invalide ${t.a}`));
       if(off===0){ const j=jetLine(MP), want=eur(Math.max(0,Math.round(T.rest)),0); chk(MP.warn.length || j.includes(want), `${tag} : Jet annonce un autre reste que ${want}`); }
-      // mois suivant cohérent : ce qui est gardé se retrouve dans la réserve
+      // filets : la carte utilisée revient dans À payer le mois suivant ; tant que l'épargne perso n'est pas remboursée, pas de reste
+      if(start && (start.ps || start.cl)){ const SQ=engineSeq(MP.MI.key==='serre', off+H_SERRE+1), h=SQ.hs[off], hp=off?SQ.hs[off-1]:null, st=startPoint();
+        Object.entries(h.cardUse).forEach(([u,a])=>{ chk(a <= (st.cl[u]||0)+0.5, `${tag} : carte de ${u} au-delà du plafond (${Math.round(a)})`); chk(a <= Math.max(0, SQ.rh[off+1])+0.5, `${tag} : carte non remboursable le mois suivant`); });
+        if(hp) Object.entries(hp.cardUse).forEach(([u,a])=>{ if(a<0.5) return; const acc=MP.accounts.find(x=>!x.c.pro && x.key!=='common' && (people().length<2 || x.c.uid===u));
+          chk(acc && Math.abs(acc.cardDue - a) < 1 && JSON.stringify(moisDetail(MP,'tout','pay')).includes('Carte de crédit (prélevée)'), `${tag} : la carte du mois dernier (${Math.round(a)}) n'est pas prélevée ce mois-ci`); });
+        const owed = sum(Object.values(h.owe),v=>v), spent = Object.keys(st.ps).reduce((a,u)=>a+st.ps[u],0);
+        chk(Object.values(h.owe).every(v=>v>-0.5) && owed <= spent+0.5, `${tag} : avance d'épargne incohérente`);
+        if(hp && sum(Object.values(hp.owe),v=>v) > 0.5) chk(F < 1, `${tag} : un reste (${Math.round(F)}) alors que l'épargne perso n'est pas remboursée`);
+        Object.entries(h.repay).forEach(([u,a])=>chk(Math.abs(sum(MP.transfers.filter(t=>t.to.key==='ep:'+u),t=>t.a)-a)<2, `${tag} : remboursement de l'épargne de ${u} mal viré`));
+        Object.entries(h.persUse).forEach(([u,a])=>chk(Math.abs(sum(MP.transfers.filter(t=>t.from.key==='ep:'+u),t=>t.a)-a)<2, `${tag} : avance d'épargne de ${u} mal virée`));
+        MP.transfers.forEach(t=>chk(!(t.from.key===RES.key && t.to.key===RES.key), ''));
+        const sv=state.meta.start; state.meta.start={sav:sv.sav,debt:sv.debt}; reset(); const MPb=monthPlan(off), keyB=MPb.MI.key, wB=MPb.warn[0]; state.meta.start=sv; reset();
+        chk(keyB===MP.MI.key, `${tag} : les filets changent le mode`);
+        if(wB && wB.now) chk(!MP.warn[0] || !MP.warn[0].now || MP.warn[0].a <= wB.a+1, `${tag} : les filets aggravent le manque`); }
     }
   };
   // Équilibré avec beaucoup d'épargne : le reste est stable tant qu'aucun crédit ne se termine
@@ -47,6 +60,13 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   run('épargne 1300', base, {sav:1300,debt:0});
   run('épargne 20000', base, {sav:20000,debt:0});
   run('dette 2000', base, {sav:0,debt:2000});
+  { const M=people().length>=2?D.household.members:['all','all'], a=M[0], z=M[1];
+    const low=base.map(l=>l.kind==='income'?{...l,amount:l.amount*0.8}:l);
+    run('filets revenus −20 %', low, {sav:0,debt:0,ps:{[a]:3000,[z]:8000},cl:{[a]:1500,[z]:1500}});
+    run('filets carte + épargne', base, {sav:0,debt:0,ps:{[a]:0,[z]:5000},cl:{[a]:1000,[z]:1000}});
+    run('filets épargne seule', base, {sav:500,debt:0,ps:{[z]:5000}});
+    run('filets carte seule', base, {sav:0,debt:0,cl:{[a]:1500}});
+    run('filets gros', base, {sav:0,debt:0,ps:{[a]:20000,[z]:20000},cl:{[a]:3000,[z]:3000}}); }
   run('dette d\'une personne 800', base, {sav:0,debt:800,who:D.household.members[0]});
   // garder chaque ligne : le reste baisse exactement de son montant mensuel (quand il n'y a pas d'alerte)
   state.lines=base; state.meta.start=null; reset(); const MP0=monthPlan(0);

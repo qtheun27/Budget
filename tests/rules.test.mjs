@@ -319,6 +319,8 @@ test('un membre règle le partage et les soldes ; un étranger non', async () =>
   await assertFails(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 10, debt: 0, iban: 'x' } }));
   await assertSucceeds(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 0, debt: 500, who: 'A', at: 2 } }));
   await assertSucceeds(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 10, debt: 0, at: 3 }, savLog: [{ at: 3, sav: 10 }] }));
+  await assertSucceeds(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 10, debt: 0, at: 4, ps: { A: 0, B: 5000 }, cl: { A: 1000 } } }));
+  await assertFails(updateDoc(doc(as('A'), 'households/h1'), { start: { sav: 10, debt: 0, ps: 'x' } }));
   await assertFails(updateDoc(doc(as('A'), 'households/h1'), { split: { mode: 'equal' }, owner: 'A2' }));
   await assertFails(updateDoc(doc(as('Q'), 'households/h1'), { split: { mode: 'equal' } }));
 });

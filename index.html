@@ -454,6 +454,7 @@ button.row:hover{background:var(--fill2)}
 .m-short{display:flex;flex-direction:column;gap:10px;border:1.5px solid rgba(224,64,63,.35);background:var(--red-soft)}
 .m-short-h{display:flex;gap:10px;align-items:center}.m-short-h>div{display:flex;flex-direction:column;gap:2px;font-size:14.5px}.m-short-h b:first-child{font-size:16px;color:var(--red)}
 .m-short-r{display:flex;align-items:center;gap:10px;border-top:.5px solid var(--sep);padding-top:8px}.m-short-r>span{flex:1;min-width:0;display:flex;flex-direction:column}.m-short-r .btn{height:34px;padding:0 12px;font-size:13.5px;flex:none}
+.m-net{display:flex;flex-direction:column;gap:10px;border:1.5px solid var(--orange-soft);background:var(--orange-soft)}.m-net .m-short-h>div>b:first-child{color:var(--orange)}
 .m-short-a{display:flex;gap:8px;flex-wrap:wrap}.m-short-a .btn{height:36px;padding:0 14px;font-size:14px}
 .m-tile.neg{border-color:rgba(224,64,63,.5)}.m-tile.neg b{color:var(--red)!important}.m-tile.neg .m-tl i{background:var(--red)!important}
 .sv-split{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;text-align:left}.sv-split>div{background:var(--fill2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:1px}
@@ -1218,7 +1219,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796123823' || 0;
+const BUILD = +'1796124806' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2669,7 +2670,8 @@ const MODES = {
   equilibre: { key:'equilibre', label:'Équilibré', tone:'info' },
   respire: { key:'respire', label:'Ça respire', tone:'good' }
 };
-const startPoint = () => { const s = state.meta.start || {}; return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0), who: people().includes(s.who) ? s.who : null, at: +s.at || 0 }; };
+const startPoint = () => { const s = state.meta.start || {}, P = people().length >= 2 ? people() : ['all'], num = o => Object.fromEntries(P.map(u => [u, Math.max(0, +(o || {})[u] || 0)]));
+  return { sav: Math.max(0, +s.sav || 0), debt: Math.max(0, +s.debt || 0), who: people().includes(s.who) ? s.who : null, at: +s.at || 0, ps: num(s.ps), cl: num(s.cl) }; };
 const keepsInSerre = l => l.keep === true || (l.keep !== false && l.cat === 'epargne' && lineHas(l, ['pension']));
 /** Envie : dépense souple (loisirs, vacances, cadeaux…), mensuelle ou à date. À zéro en mode Serré, sauf si on la garde. */
 const isEnv = () => false;
@@ -2699,10 +2701,10 @@ function cashCols(P, zero){
   });
 }
 /** Mois par mois (0 … N-1) : ce qui reste au foyer (rh), le libre réparti sur 12 mois, la réserve (B) et le manque éventuel. */
-function engineSeq(zero, N){
+function engineSeq(zero, N, nets = true){
   const base = engineKey(); if(seqStore.base !== base) seqStore = { base, map:{} };
   N = Math.max(N, 2 * H_SERRE + 1);   // on regarde aussi l'année suivante, pour ne jamais vider la réserve avant ses mois durs
-  const key = `${zero}|${N}`; if(seqStore.map[key]) return seqStore.map[key];
+  const key = `${zero}|${N}|${nets}`; if(seqStore.map[key]) return seqStore.map[key];
   const multi = people().length >= 2, pct = personShares(), paid = potPaid(), persons = multi ? people() : ['all'], st = startPoint();
   const owner = c => multi ? c.uid : 'all', part = u => multi ? pct[u] : 1;   // le reste suit la même règle que le compte commun
   const R = [], cols = [];
@@ -2716,21 +2718,41 @@ function engineSeq(zero, N){
   // L'argent déjà de côté sert de pont pour passer un mois lourd, mais il doit être reconstitué dans les 12 mois :
   // il n'est jamais dépensé pour vivre. Le reste = ce que le budget permet vraiment, réparti sur 12 mois.
   const sav0 = st.sav; let B = sav0; const hs = [];
+  // Filets de sécurité pour un mois qui ne passe pas : 1) la carte de crédit, seulement ce que le mois suivant peut rembourser ;
+  // 2) l'épargne personnelle, avancée au foyer et remboursée dès que possible (le foyer la rembourse selon la règle de partage).
+  const ps = nets ? { ...st.ps } : {}, cl = nets ? st.cl : {}, owe = {}; let due = {};
+  const tot = o => Object.values(o).reduce((a, b) => a + b, 0);
   for(let k = 0; k < rh.length; k++){
+    const dueNow = due, rk = rh[k] - tot(dueNow); due = {};
     let level = Infinity, c2 = B; const E = Math.min(rh.length - 1, k < H_SERRE ? H_SERRE - 1 : k + H_SERRE - 1);   // un plan pour les 12 prochains mois, avec la même ligne d'arrivée : le reste est aussi stable que possible
     // à l'arrivée : l'épargne reconstituée, et de quoi passer les mois durs de l'année suivante
     let cf = 0, after = 0; for(let j = E + 1; j < Math.min(rh.length, E + 1 + H_SERRE); j++){ cf += rh[j]; after = Math.max(after, -cf); }
     const target = Math.max(sav0, after);
-    for(let j = k; j <= E; j++){ c2 += rh[j]; level = Math.min(level, (c2 - (j === E ? target : 0)) / (j - k + 1)); }
-    const free = Math.max(0, Math.min(level, B + rh[k])); let hard = null;
+    for(let j = k; j <= E; j++){ c2 += j === k ? rk : rh[j]; level = Math.min(level, (c2 - (j === E ? target : 0)) / (j - k + 1)); }
+    let free = Math.max(0, Math.min(level, B + rk)); let hard = null;
+    if(tot(owe) > 0.5) free = 0;   // une avance d'épargne perso se rembourse avant tout reste
     for(let j = k + 1; j <= k + H_SERRE && j < rh.length; j++) if(rh[j] < -0.5){ hard = budgetPeriod(j).month; break; }
     // Manque réel : on ne reprend jamais à la réserve plus que ce qu'elle contient.
-    const take = Math.max(0, free - rh[k]), short = Math.max(0, take - Math.max(0, B));
-    B = B + rh[k] - free; hs.push({ free, B, short, hardMonth: hard });
+    const take = Math.max(0, free - rk), short0 = Math.max(0, take - Math.max(0, B));
+    let rem = short0; const cardUse = {}, persUse = {}, repay = {};
+    if(rem > 0.5){
+      let cap = Math.min(rem, k + 1 < rh.length ? Math.max(0, rh[k + 1]) : 0);
+      persons.forEach(u => { const c = Math.min(cap, cl[u] || 0); if(c > 0.5){ cardUse[u] = c; cap -= c; rem -= c; } });
+      persons.forEach(u => { const v = Math.min(rem, ps[u] || 0); if(v > 0.5){ persUse[u] = v; ps[u] -= v; owe[u] = (owe[u] || 0) + v; rem -= v; } });
+    }
+    const short = Math.max(0, rem);
+    B = B + rk - free + tot(cardUse) + tot(persUse);
+    if(tot(owe) > 0.5 && short0 < 0.5){   // rembourser l'avance dès que possible, sans mettre en danger les mois qui viennent
+      let cum = 0, need = 0; for(let j = k + 1; j <= k + H_SERRE && j < rh.length; j++){ cum += rh[j]; need = Math.max(need, -cum); }
+      let extra = Math.max(0, B - Math.max(sav0, need));
+      persons.forEach(u => { const v = Math.min(owe[u] || 0, extra); if(v > 0.5){ repay[u] = v; owe[u] -= v; ps[u] += v; extra -= v; B -= v; } });
+    }
+    due = cardUse;
+    hs.push({ free, B, short, hardMonth: hard, cardUse, cardDue: dueNow, persUse, repay, owe: { ...owe } });
   }
   const seq = {};
-  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = (hs[k].free - hs[k].short) * part(u);
-    return { r: x[u], free, flow: x[u] - d - free, B: hs[k].B, short: hs[k].short, debtNow: d, hardMonth: hs[k].hardMonth }; }); });
+  persons.forEach(u => { seq[u] = R.map((x, k) => { const d = k === 0 ? debtNow * debtShare(u) : k === 1 ? (st.debt - debtNow) * debtShare(u) : 0, free = (hs[k].free - hs[k].short) * part(u), cIn = hs[k].cardUse[u] || 0, cOut = hs[k].cardDue[u] || 0, pIn = hs[k].persUse[u] || 0;
+    return { r: x[u], free, flow: x[u] - d - free + cIn - cOut + pIn, nets: cIn - cOut + pIn, B: hs[k].B, short: hs[k].short, debtNow: d, cardIn: cIn, cardDue: cOut, persIn: pIn, hardMonth: hs[k].hardMonth }; }); });
   return (seqStore.map[key] = { seq, cols, raw, rh, hs });
 }
 const serreSeq = off => engineSeq(modeInfo().key === 'serre', Math.max(off, 0) + H_SERRE + 1);
@@ -2738,7 +2760,7 @@ const serreSeq = off => engineSeq(modeInfo().key === 'serre', Math.max(off, 0) +
 function modeInfo(){
   const k = engineKey(); if(modeCache.k === k) return modeCache.v;
   const st = startPoint(), act = state.lines.filter(l => isActive(l));
-  const A = engineSeq(false, 31), raw = A.raw;
+  const A = engineSeq(false, 31, false), raw = A.raw;   // le mode ne dépend pas des filets (carte, épargne perso)
   const income = sum(act.filter(l => l.kind === 'income'), l => yearlyRaw(l) / 12);
   const fixed = sum(act.filter(l => l.kind === 'expense' && !isProvision(l) && l.cat !== 'epargne' && !isEnvie(l)), l => yearlyRaw(l) / 12);
   // Tient-on 12 mois en gardant tout ? (argent de côté − dettes, puis chaque mois)
@@ -2776,7 +2798,7 @@ function monthPlan(off = 0){
   { const s0 = SQ.seq[persons[0]]; for(let j = off; j < s0.length; j++){ if(s0[j].short > 0.5){ warn.push({ uid: null, a: s0[j].short, month: budgetPeriod(j).month, off: j, now: j === off }); break; } } }
   // virements : pot commun, couverture du pro, aide directe, réserve
   const tr = []; const byKey = Object.fromEntries(P.cols.map(c => [c.key, c]));
-  const add = (from, to, a, u, det) => { a = Math.round(a); if(a < 1) return; const t = tr.find(x => x.from.key === from.key && x.to.key === to.key); if(t){ t.a += a; t.det.push(...det); } else tr.push({ from, to, a, u, det:[...det] }); };
+  const add = (from, to, a, u, det) => { a = Math.round(a); if(a < 1) return; const t = tr.find(x => x.from.key === from.key && x.to.key === to.key); if(t){ t.a += a; det.forEach(x => { const y = t.det.find(z => z.t === x.t); if(y) y.a += x.a; else t.det.push({ ...x }); }); } else tr.push({ from, to, a, u, det:det.map(x => ({ ...x })) }); };
   const pvOf = u => P.cols.find(c => (multi ? c.uid === u : true) && !c.pro && c.key !== 'common') || P.cols[0];
   const NET = x => zero ? x.net : x.netL;     // Serré : les factures sortent du compte ; Équilibré : les provisions vont à la réserve
   const common = byKey.common, cc = cols0.find(x => x.c.key === 'common');
@@ -2788,10 +2810,24 @@ function monthPlan(off = 0){
   // ce que chaque personne met de côté pour les mois suivants (ou reprend), en plus des provisions en Équilibré
   const cushion = {}; persons.forEach(u => { const o = out[u];
     if(zero) cushion[u] = o.flow;
-    else { const rL = cols0.reduce((a, x) => a + (x.c.key === 'common' && multi ? comShare(pct, paid, u, NET(x)) : owner(x.c) === u ? NET(x) : 0), 0); cushion[u] = rL - o.debtNow - o.free; } });
+    else { const rL = cols0.reduce((a, x) => a + (x.c.key === 'common' && multi ? comShare(pct, paid, u, NET(x)) : owner(x.c) === u ? NET(x) : 0), 0); cushion[u] = rL - o.debtNow - o.free + o.nets; } });
+  // Filets : la carte paie ce mois-ci (prélevée le mois prochain), l'épargne perso avance l'argent au foyer.
+  const h = SQ.hs[off], who = u => multi ? firstName(u) : '';
+  const CARD = u => ({ key:'card:' + u, uid: multi ? u : null, ext:'card', name: multi ? `Carte ${who(u)}` : 'Carte de crédit' });
+  const EP = u => ({ key:'ep:' + u, uid: multi ? u : null, ext:'ep', name: multi ? `Épargne ${who(u)}` : 'Épargne perso' });
+  persons.forEach(u => { const o = out[u];
+    if(o.cardIn > 0.5) add(CARD(u), pvOf(u), o.cardIn, u, [{ t:'Payé avec la carte, prélevé le mois prochain', a:o.cardIn }]);
+    if(o.persIn > 0.5) add(EP(u), pvOf(u), o.persIn, u, [{ t: multi ? `Avance de l'épargne ${deN(who(u))}, remboursée dès que possible` : 'Avance de ton épargne, remboursée dès que possible', a:o.persIn }]); });
   { const pos = persons.filter(u => cushion[u] > 0.5), neg = persons.filter(u => cushion[u] < -0.5);
     pos.forEach(a => neg.forEach(b => { const m = Math.min(cushion[a], -cushion[b]); if(m < 0.5) return;
       add(pvOf(a), pvOf(b), m, a, [{ t: multi ? `Pour aider ${firstName(b)} ce mois-ci` : 'Aide ce mois-ci', a: m }]); cushion[a] -= m; cushion[b] += m; })); }
+  // L'avance d'épargne perso est remboursée par le foyer : d'abord avec ce que chacun mettrait de côté, puis par la réserve.
+  // Chacun rembourse sa part selon la règle du commun ; si quelqu'un n'a rien à mettre de côté ce mois-là, l'autre ou la réserve complète.
+  persons.forEach(l => { let v = h.repay[l] || 0; if(v < 0.5) return; const t = multi ? `Rembourser l'épargne ${deN(who(l))}` : 'Renflouer ton épargne';
+    const give = (u, m) => { m = Math.min(m, v, Math.max(0, cushion[u])); if(m < 0.5) return; add(pvOf(u), EP(l), m, u, [{ t, a:m }]); cushion[u] -= m; v -= m; };
+    persons.forEach(u => give(u, (h.repay[l] || 0) * (multi ? pct[u] : 1)));
+    persons.forEach(u => give(u, v));
+    if(v > 0.5) add(RES, EP(l), v, l, [{ t, a:v }]); });
   // vers la réserve (ou depuis), compte par compte
   const toRes = {}; const det = {}; const push = (c, v, d) => { toRes[c.key] = (toRes[c.key] || 0) + v; (det[c.key] = det[c.key] || []).push(d); };
   // Équilibré : les provisions du mois partent dans la réserve ; c'est la réserve qui paie les factures à date le jour venu.
@@ -2803,10 +2839,15 @@ function monthPlan(off = 0){
   P.cols.forEach(c => { const v = toRes[c.key] || 0; if(v > 0.5) add(c, RES, v, c.uid, det[c.key]); else if(v < -0.5) add(RES, c, -v, c.uid, det[c.key].map(x => ({ ...x, a: -x.a }))); });
   const accounts = cols0.map(x => { const c = x.c, tin = sum(tr.filter(t => t.to.key === c.key), t => t.a), tout = tr.filter(t => t.from.key === c.key);
     const debtHere = !c.pro && c.key !== 'common' ? (out[owner(c)]?.debtNow || 0) : 0;
-    const inc = c.inc + tin, pay = (zero ? x.pay : x.payL) + debtHere + sum(tout.filter(t => t.to.key !== RES.key), t => t.a), side = x.side0 + sum(tout.filter(t => t.to.key === RES.key), t => t.a);
-    return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side, cur:x.cur, bills: zero ? x.bills : [], billsRes: zero ? [] : x.bills, saves:x.saves, debt:debtHere }; });
+    const inc = c.inc + tin, cardDue = c.key === pvOf(owner(c)).key && !c.pro && c.key !== 'common' ? (out[owner(c)]?.cardDue || 0) : 0;
+    const pay = (zero ? x.pay : x.payL) + debtHere + cardDue + sum(tout.filter(t => !isExt(t.to)), t => t.a), side = x.side0 + sum(tout.filter(t => isExt(t.to)), t => t.a);
+    return { c, key:c.key, name:nm(c), inc, pay, side, rest: inc - pay - side, cur:x.cur, bills: zero ? x.bills : [], billsRes: zero ? [] : x.bills, saves:x.saves, debt:debtHere, cardDue }; });
+  const netInfo = { card: persons.filter(u => out[u].cardIn > 0.5).map(u => ({ uid:u, a:out[u].cardIn })), pers: persons.filter(u => out[u].persIn > 0.5).map(u => ({ uid:u, a:out[u].persIn })), back: null, next: null };
+  { const owed = k => sum(Object.values(SQ.hs[k]?.owe || {}), v => v); if(owed(off) > 0.5){ for(let j = off + 1; j < SQ.hs.length; j++) if(owed(j) < 0.5){ netInfo.back = budgetPeriod(j); break; } }
+    for(let j = off; j < SQ.hs.length && j <= off + H_SERRE; j++){ const x = SQ.hs[j]; const c = sum(Object.values(x.cardUse), v => v), p = sum(Object.values(x.persUse), v => v);
+      if(c + p > 0.5){ netInfo.next = { off:j, month: budgetPeriod(j).month, now: j === off, card: Object.entries(x.cardUse), pers: Object.entries(x.persUse), a: c + p }; break; } } }
   const free = persons.map(u => ({ uid: u === 'all' ? null : u, free: out[u].free }));
-  return { MI, P, off, accounts, transfers: tr, bills, free, warn, out, debtTot: sum(Object.values(out), o => o.debtNow) };
+  return { MI, P, off, accounts, transfers: tr, bills, free, warn, out, nets: netInfo, owe: h.owe, debtTot: sum(Object.values(out), o => o.debtNow) };
 }
 /** Budget des dépenses en 4 blocs simples, avec l'effet du mode Serré sur chaque ligne. */
 function budgetGroups(lines, anim, P_){
@@ -2902,12 +2943,17 @@ function openSD(){
   const st = startPoint(), multi = people().length >= 2, SI = savingsInfo(), MI = modeInfo();
   const days = st.at ? Math.floor((Date.now() - st.at) / 864e5) : null;
   jetPanelRaw(`<h2 class="jet-title">Mon argent de côté</h2>
-    <p class="jet-text">Tout ce qui est de côté aujourd'hui, tous comptes épargne confondus. Mettez-le à jour de temps en temps : Jet recale le plan.</p>
+    <p class="jet-text">L'argent de côté du foyer aujourd'hui (la réserve commune). Mettez-le à jour de temps en temps : Jet recale le plan.</p>
     ${st.sav ? `<div class="sv-split"><div><span>Réservé</span><b class="num">${eur(SI.reserved, 0)}</b><small>pour passer les mois lourds, reconstitué dans l'année</small></div><div><span>Libre</span><b class="num">${eur(SI.free, 0)}</b><small>vraiment à vous</small></div></div>` : ''}
     ${SI.proj.length ? savingsChart(SI) : ''}
     <div class="sd-f"><label>Argent de côté aujourd'hui<small>Comptes épargne, prime ou somme reçue d'un coup${days != null ? ` · dernière mise à jour il y a ${days} jour${days > 1 ? 's' : ''}` : ''}</small><input class="inp" id="st-sav" inputmode="decimal" placeholder="0 €" value="${st.sav ? Math.round(st.sav) : ''}"></label>
     <label>Dettes à rembourser<small>Découvert, carte de crédit pas encore prélevée</small><input class="inp" id="st-debt" inputmode="decimal" placeholder="0 €" value="${st.debt ? Math.round(st.debt) : ''}"></label>
     ${multi ? `<label>La dette est sur le compte de<select class="inp" id="st-who"><option value="">Partagée entre nous</option>${people().map(u => `<option value="${esc(u)}"${st.who === u ? ' selected' : ''}>${esc(firstName(u))}</option>`).join('')}</select></label>` : ''}</div>
+    <details class="f-more sd-nets"${Object.values(st.ps).some(v => v > 0) || Object.values(st.cl).some(v => v > 0) ? ' open' : ''}><summary>Filets pour les mois difficiles</summary>
+      <p class="muted small" style="margin:4px 0 8px">Seulement si la réserve ne suffit pas. D'abord la carte (si le mois suivant peut la rembourser), puis l'épargne perso, remboursée par le foyer dès que possible.</p>
+      <div class="sd-f">${(multi ? people() : ['all']).map(u => { const n = multi ? ` ${deN(esc(firstName(u)))}` : '';
+        return `<label>Épargne perso${n}<small>Compte à soi, pas compris au-dessus</small><input class="inp" id="st-ps-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.ps[u] ? Math.round(st.ps[u]) : ''}"></label>
+        <label>Plafond de la carte${n}<small>Ce qu'on accepte d'y mettre au maximum</small><input class="inp" id="st-cl-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.cl[u] ? Math.round(st.cl[u]) : ''}"></label>`; }).join('')}</div></details>
     <button class="btn primary block press" data-act="start-save">Enregistrer</button>
     ${MI.key === 'serre' ? '<button class="link small" data-act="keep-open">Choisir l\'épargne et les envies qu\'on garde</button>' : ''}`);
 }
@@ -2918,8 +2964,18 @@ function shortageFixes(MP){
   const gain = {}; for(let o = MP.off; o <= until; o++) planColumns(o).cols.forEach(c => [...c.r.cur, ...c.r.bills, ...c.r.save].forEach(x => { if(kept.includes(x.l)) gain[x.l.id] = (gain[x.l.id] || 0) + x.a; }));
   return kept.filter(l => gain[l.id] > 0.5).map(l => ({ l, a: gain[l.id] })).sort((a, b) => b.a - a.a);
 }
+/** Quand un filet (carte, épargne perso) fait passer un mois difficile : une info, pas une alerte. */
+function netsCard(MP){
+  const n = MP.nets?.next; if(!n || (MP.warn[0] && MP.warn[0].off <= n.off)) return '';
+  const multi = people().length >= 2, nm = u => multi ? ` ${deN(esc(firstName(u)))}` : '', nmE = u => multi ? nm(u) : ' perso';
+  const parts = [...n.card.filter(([, a]) => a > 0.5).map(([u, a]) => `la carte${nm(u)} (<b class="num">${eur(a, 0)}</b>, prélevée le mois suivant)`),
+    ...n.pers.filter(([, a]) => a > 0.5).map(([u, a]) => `l'épargne${nmE(u)} (<b class="num">${eur(a, 0)}</b>)`)];
+  const MPn = n.now ? MP : monthPlan(n.off), back = MPn.nets.back;
+  return `<section class="card m-net"><div class="m-short-h">${jet('reflechit', 44)}<div><b>${n.now ? 'Ce mois-ci' : MONTHS_CAP(n.month)} passe grâce aux filets</b><span>On utilise ${parts.join(' et ')}.${back ? ` L'épargne est remboursée d'ici ${MONTHS_L[back.month]} ${back.year} : d'ici là, pas de reste à dépenser.` : ''}</span></div></div>
+    <div class="m-short-a"><button class="btn gray press" data-act="sd-open">Mon argent de côté</button></div></section>`;
+}
 function shortageCard(MP){
-  const w = MP.warn[0]; if(!w) return '';
+  const w = MP.warn[0]; if(!w) return netsCard(MP);
   const F = shortageFixes(MP); let cum = 0; const pick = []; for(const f of F){ if(cum >= w.a - 0.5) break; pick.push(f); cum += f.a; }
   const enough = cum >= w.a - 0.5;
   return `<section class="card m-short"><div class="m-short-h">${jet('alerte', 44)}<div><b>Ça ne passe pas${w.now ? ' ce mois-ci' : ` en ${MONTHS_L[w.month]}`}</b><span>Il manque <b class="num">${eur(w.a, 0)}</b>. ${pick.length ? 'Voici ce qui peut être retiré :' : 'Il faudra de l\'épargne, ou réduire des dépenses.'}</span></div></div>
@@ -2929,13 +2985,15 @@ function shortageCard(MP){
 }
 /* ================= Mon mois ================= */
 const sgn = v => `${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}`;
-const accLabel = (c, multi) => c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)}${c.pro ? ' pro' : ''}` : (c.pro ? 'Pro' : 'Privé');
-const accChip = (c, multi) => c.key === RES.key ? `<span class="avatar sm mc-ic res">${ic('jar', 2)}</span>` : c.key === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span>` : (multi && c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm mc-ic">${ic(c.pro ? 'case' : 'user', 2)}</span>`);
+const deN = n => /^[aeiouyhéèêàâîïôû]/i.test(n || '') ? `d'${n}` : `de ${n}`;
+const isExt = c => c.key === RES.key || !!c.ext;
+const accLabel = (c, multi) => c.ext ? c.name : c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)}${c.pro ? ' pro' : ''}` : (c.pro ? 'Pro' : 'Privé');
+const accChip = (c, multi) => c.ext ? `<span class="avatar sm mc-ic res">${ic(c.ext === 'card' ? 'card' : 'jar', 2)}</span>` : c.key === RES.key ? `<span class="avatar sm mc-ic res">${ic('jar', 2)}</span>` : c.key === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span>` : (multi && c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm mc-ic">${ic(c.pro ? 'case' : 'user', 2)}</span>`);
 const trDone = (MP, t) => { const c = MP.P.cols.find(x => x.key === t.from.key); return !!state.deposits[MP.MI.key !== 'serre' && t.to.key === RES.key && c && c.prov > 0.5 ? depId(MP.P.per, c) : trId(MP.P.per, t)]; };
 function moisTotals(MP, scope){
-  const A = MP.accounts, internal = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key);
+  const A = MP.accounts, internal = MP.transfers.filter(t => !isExt(t.from) && !isExt(t.to));
   if(scope !== 'tout'){ const a = A.find(x => x.key === scope) || A[0]; return { inc:a.inc, pay:a.pay, side:a.side, rest:a.rest, a }; }
-  const inc = sum(A, a => a.c.inc) + sum(MP.transfers.filter(t => t.from.key === RES.key), t => t.a);
+  const inc = sum(A, a => a.c.inc) + sum(MP.transfers.filter(t => isExt(t.from) && !isExt(t.to)), t => t.a);
   const pay = sum(A, a => a.pay) - sum(internal, t => t.a), side = sum(A, a => a.side) - 0;
   return { inc, pay, side, rest: inc - pay - side };
 }
@@ -2950,15 +3008,17 @@ function moisDetail(MP, scope, k){
     (a.bills || []).forEach(x => out.push(it(x.l.label, x.a, `${x.flex ? (serre ? 'envie gardée' : 'envie') : 'facture'} du ${dd(x.d)}`)));
     (a.saves || []).forEach(x => out.push(it(x.l.label, x.a, serre ? 'épargne gardée' : 'épargne')));
     if(a.debt > 0.5) out.push(it('Découvert ou carte de crédit', a.debt, 'à rembourser d\'abord'));
+    if(a.cardDue > 0.5) out.push(it('Carte de crédit (prélevée)', a.cardDue, 'dépenses du mois dernier'));
     return out; };
-  const outTr = c => MP.transfers.filter(t => t.from.key === c.key && t.to.key !== RES.key).map(t => it(`Virement vers ${accLabel(t.to, multi)}`, t.a, t.det.map(x => x.t).join(', ')));
-  const inTr = c => MP.transfers.filter(t => t.to.key === c.key).map(t => it(`Virement de ${t.from.key === RES.key ? 'la réserve' : accLabel(t.from, multi)}`, t.a, t.det.map(x => x.t).join(', ')));
-  const sideOf = a => [ ...MP.transfers.filter(t => t.from.key === a.key && t.to.key === RES.key).flatMap(t => t.det.map(x => it(x.t, x.a, 'vers la réserve'))),
+  const outTr = c => MP.transfers.filter(t => t.from.key === c.key && !isExt(t.to)).map(t => it(`Virement vers ${accLabel(t.to, multi)}`, t.a, t.det.map(x => x.t).join(', ')));
+  const inTr = c => MP.transfers.filter(t => t.to.key === c.key).map(t => it(t.from.ext === 'card' ? 'Payé avec la carte' : `Virement de ${t.from.key === RES.key ? 'la réserve' : accLabel(t.from, multi)}`, t.a, t.det.map(x => x.t).join(', ')));
+  const sideOf = a => [ ...MP.transfers.filter(t => t.from.key === a.key && isExt(t.to)).flatMap(t => t.det.map(x => it(x.t, x.a, t.to.ext ? `vers ${accLabel(t.to, multi)}` : 'vers la réserve'))),
     ...(a.c.tax > 0.5 ? [it('Impôt estimé', a.c.tax, 'à mettre de côté')] : []).filter(() => serre) ];
   if(scope === 'tout'){
-    if(k === 'inc'){ A.forEach(a => grp(a.name, incItems(a.c))); grp('Repris de la réserve', MP.transfers.filter(t => t.from.key === RES.key).map(t => it(accLabel(t.to, multi), t.a, t.det.map(x => x.t).join(', ')))); }
+    if(k === 'inc'){ A.forEach(a => grp(a.name, incItems(a.c))); grp('Repris de la réserve', MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)).map(t => it(accLabel(t.to, multi), t.a, t.det.map(x => x.t).join(', '))));
+      grp('Filets de sécurité', MP.transfers.filter(t => t.from.ext).map(t => it(accLabel(t.from, multi), t.a, t.det.map(x => x.t).join(', ')))); }
     if(k === 'pay') A.forEach(a => grp(a.name, payItems(a)));
-    if(k === 'side') A.forEach(a => grp(a.name, sideOf(a)));
+    if(k === 'side'){ A.forEach(a => grp(a.name, sideOf(a))); grp('Réserve', MP.transfers.filter(t => t.from.key === RES.key && isExt(t.to)).flatMap(t => t.det.map(x => it(x.t, x.a, `vers ${accLabel(t.to, multi)}`)))); }
     if(k === 'rest'){ const T = moisTotals(MP, 'tout');
       grp('Comment on arrive au reste', [it('Rentrées', T.inc), it('À payer', -T.pay), it('De côté', -T.side)], T.rest);
       grp('Pour chacun', MP.free.map(f => it(f.uid ? firstName(f.uid) : 'Libre', f.free, multi ? 'partagé selon la règle du pot commun' : '')), sum(MP.free, f => f.free)); }
@@ -2973,7 +3033,7 @@ function moisDetail(MP, scope, k){
 }
 function jetLine(MP){
   const MI = MP.MI, mo = MONTHS_CAP(MP.P.month), T = moisTotals(MP, 'tout');
-  const nb = MP.bills.filter(b => !b.paid).length, nt = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key).length;
+  const nb = MP.bills.filter(b => !b.paid).length, nt = MP.transfers.filter(t => !isExt(t.from) && !isExt(t.to)).length;
   const hard = MP.out ? Object.values(MP.out).map(o => o.hardMonth).find(m => m != null) : null;
   const w = MP.warn[0], side = Math.round(T.side), rest = Math.round(T.rest);
   const acts = [nb ? `paie ${nb} facture${nb > 1 ? 's' : ''}` : '', nt ? `fais ${nt} virement${nt > 1 ? 's' : ''}` : '',
@@ -3011,8 +3071,8 @@ function viewMois(){
   // À faire
   const inScope = (keys) => scope === 'tout' || keys.includes(scope);
   const bills = MP.bills.filter(b => inScope([b.c.key]));
-  const internal = MP.transfers.filter(t => t.from.key !== RES.key && t.to.key !== RES.key && inScope([t.from.key, t.to.key]));
-  const reserve = MP.transfers.filter(t => (t.from.key === RES.key || t.to.key === RES.key) && inScope([t.from.key, t.to.key]));
+  const internal = MP.transfers.filter(t => !isExt(t.from) && !isExt(t.to) && inScope([t.from.key, t.to.key]));
+  const reserve = MP.transfers.filter(t => (isExt(t.from) || isExt(t.to)) && inScope([t.from.key, t.to.key]));
   const saves = MP.accounts.filter(a => inScope([a.key])).flatMap(a => (a.saves || []).map(x => ({ x, a })));
   const paused = MI.key === 'serre' && off === 0 && scope === 'tout' ? keepable().filter(l => !keepsInSerre(l)) : [];
   const trRow = t => `<div class="td-i"><span class="td-c">${accChip(t.from, multi)}${ic('chev', 2.6)}${accChip(t.to, multi)}</span>
@@ -3068,6 +3128,9 @@ function jetContext(){
   if(people().length >= 2) L.push(`Foyer : ${people().map(firstName).join(' et ')}. Je suis ${firstName(state.user.uid)}. Partage du commun : ${(SPLIT_MODES[(state.meta.split || {}).mode] || 'à parts égales').toLowerCase()}.`);
   L.push(`Mode choisi par l'appli : ${MI.mode.label}. Sur 12 mois en gardant tout : ${MI.year < 0 ? '−' : '+'}${e0(Math.abs(MI.year))}.${MI.key !== 'serre' ? ` Reste moyen du foyer : ${e0(MI.margin)} par mois.` : ''}${MI.key === 'serre' ? ` Argent de côté qu'il faudrait en plus : ${e0(MI.eff)}. Objectif Équilibré : ${MI.exit ? `${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas en vue sur 18 mois'}.` : ''}`);
   if(MI.st.sav || MI.st.debt){ const SI = savingsInfo(); L.push(`Argent de côté déclaré : ${e0(MI.st.sav)} (réservé pour les mois durs ${e0(SI.reserved)}, libre ${e0(SI.free)}), dette ${e0(MI.st.debt)}.`); }
+  { const st = MI.st, U = Object.keys(st.ps), nmU = u => u === 'all' ? 'perso' : firstName(u);
+    if(U.some(u => st.ps[u] || st.cl[u])) L.push(`Filets déclarés : ${U.map(u => `${nmU(u)} épargne perso ${e0(st.ps[u])}, plafond carte ${e0(st.cl[u])}`).join(' ; ')}.`);
+    const n = MP.nets?.next; if(n) L.push(`Filets prévus : en ${MONTHS_L[n.month]}, ${[...n.card.map(([u, a]) => `carte ${nmU(u)} ${e0(a)}`), ...n.pers.map(([u, a]) => `épargne ${nmU(u)} ${e0(a)}`)].join(', ')}.`); }
   if(MI.ends.length) L.push(`Crédits qui se terminent : ${MI.ends.map(l => `${l.label} (${e0(yearlyRaw(l) / 12)}/mois, fin ${l.end})`).join(' ; ')}.`);
   L.push('Ce mois-ci, par compte (rentrées / à payer / de côté / reste) :');
   MP.accounts.forEach(a => L.push(`- ${a.name} : +${e0(a.inc)} / ${e0(a.pay)} / ${e0(a.side)} / ${e0(a.rest)}`));
@@ -4230,6 +4293,8 @@ document.addEventListener('click', async e => {
     case 'mtile': state.mTile = state.mTile === d.k ? null : d.k; render(); return;
     case 'start-tog': e.preventDefault(); state.startOpen = !state.startOpen; render(); return;
     case 'start-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)); const sv = { sav: v('#st-sav'), debt: v('#st-debt'), at: Date.now() }; const w = $('#st-who')?.value; if(w) sv.who = w;
+      const U = people().length >= 2 ? people() : ['all'], ps = {}, cl = {}; U.forEach(u => { const a = v(`#st-ps-${CSS.escape(u)}`), b = v(`#st-cl-${CSS.escape(u)}`); if(a) ps[u] = a; if(b) cl[u] = b; });
+      if(Object.keys(ps).length) sv.ps = ps; if(Object.keys(cl).length) sv.cl = cl;
       state.startOpen = false; closeSheet(); await Store.saveStart(sv); toast(sv.sav || sv.debt ? 'Enregistré : le plan est adapté' : 'Épargne et dettes effacées'); return; }
     case 'prop-add': { openSheet(null, 'expense'); Object.assign(sheet, { label: d.label, amountStr: String(d.amt), cat: 'epargne', catTouched: true }); $('#sheet').innerHTML = sheetHTML(false); bindSheet(); return; }
     case 'guide-ok': ls.set('bf.guide', true); render(); return;
