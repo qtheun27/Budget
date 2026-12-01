@@ -994,7 +994,8 @@ const isFlex = l => { if(l.flex === true || l.flex === false) return l.flex;
   if(HARD_KW.some(k => t.includes(k))) return false;
   return l.cat === 'loisirs' || SOFT_KW.some(k => t.includes(k)); };
 const isMixed = l => { const p = proPart(l); return p > 0 && p < 1; };
-const fromPro = l => isMixed(l) && l.payer !== 'perso';
+/** Une ligne qui a une part pro est payée par le compte pro (en entier). « Pour qui » dit seulement pour qui est la dépense. */
+const fromPro = l => proPart(l) > 0;
 const hasPro = () => state.lines.some(l => proPart(l) > 0);
 const scopeNow = () => hasPro() ? state.scope : 'all';
 /** Part de la ligne qui compte dans la vue choisie (Tout / Privé / Pro). */
@@ -3367,11 +3368,10 @@ function potCommun(){
   const sp = state.meta.split || { mode:'equal' }, mode = SPLIT_MODES[sp.mode] ? sp.mode : 'equal';
   const act = state.lines.filter(l => isActive(l)), mine = u => act.filter(l => whoOf(l) === u);
   const proOwners = P.filter(u => mine(u).some(l => l.kind === 'income' && proPart(l) > 0)), single = proOwners.length === 1 ? proOwners[0] : null;
-  // payée en entier par un compte pro : ligne mixte payée par le pro, ou facture commune marquée pro (même à 100 %)
-  const viaPro = l => (fromPro(l) && (whoOf(l) || single)) || (!whoOf(l) && proPart(l) >= 1 && !!single);
+  const viaPro = l => fromPro(l) && (whoOf(l) || single);                 // payée par un compte pro
   const common = act.filter(l => !whoOf(l));
-  // Coût commun : part privée des dépenses communes, et facture entière des dépenses communes mixtes payées par un compte pro
-  const commonCost = l => viaPro(l) ? yearlyRaw(l) / 12 : privMonthly(l);
+  // Coût commun : la part privée des dépenses de la maison (la part pro est un frais de l'activité)
+  const commonCost = l => privMonthly(l);
   const out = sum(common.filter(l => l.kind === 'expense'), commonCost), inn = sum(common.filter(l => l.kind === 'income'), privMonthly);
   const total = Math.max(0, out - inn);
   const proLines = u => act.filter(l => proPart(l) > 0 && (whoOf(l) === u || (!whoOf(l) && single === u)));
@@ -3381,17 +3381,17 @@ function potCommun(){
     const persOut = sum(mine(u).filter(l => l.kind === 'expense' && !viaPro(l)), privMonthly);   // le privé payé par le pro sort du compte pro
     const PL = proLines(u);
     const proIn = sum(PL.filter(l => l.kind === 'income'), l => m(l) * proPart(l));
-    // ce que le pro dépense POUR l'activité : la part pro de ses lignes ; une facture commune qu'il paie compte en entier (rendue plus bas comme participation au commun)
-    const proCash = sum(PL.filter(l => l.kind === 'expense'), l => m(l) * (viaPro(l) && !whoOf(l) ? 1 : proPart(l)));
+    // frais de l'activité : la part pro de ses lignes (la part privée est soit une dépense de la maison, soit une dépense perso)
+    const proCash = sum(PL.filter(l => l.kind === 'expense'), l => m(l) * proPart(l));
     const R = proIn - sum(PL.filter(l => l.kind === 'expense'), l => m(l) * proPart(l));               // résultat fiscal
     const taxInLines = PL.some(l => l.kind === 'expense' && lineHas(l, TAX_KW));
     const hasCotis = PL.some(l => l.kind === 'expense' && lineHas(l, ['cotisation', 'caisse sociale', 'xerius', 'partena', 'liantis', 'acerta', 'ucm', 'securex']));
     const tax = taxInLines || R <= 0 ? 0 : (hasCotis ? R * 0.4 : R * 0.205 + R * 0.795 * 0.4);
-    const paidCommon = sum(common.filter(l => l.kind === 'expense' && viaPro(l) && single === u), l => yearlyRaw(l) / 12);   // factures communes payées en entier par son compte pro
+    const paidCommon = sum(common.filter(l => l.kind === 'expense' && viaPro(l) && single === u), l => privMonthly(l));   // part privée des factures de la maison que son compte pro paie : sa participation au commun
     const pro = proIn ? proIn - proCash - tax : -proCash;
     // impôts personnels (VAI, impôt…) : déduits pour chacun, comme ceux de l'activité
     const persTax = sum(mine(u).filter(l => l.kind === 'expense' && l.cat === 'impots' && proPart(l) < 1), l => m(l) * (1 - proPart(l)));
-    return { uid:u, inc, persOut, R, pro, tax, taxInLines, paidCommon, persTax, avail: inc + pro + paidCommon - persTax };
+    return { uid:u, inc, persOut, R, pro, tax, taxInLines, paidCommon, persTax, avail: inc + pro - persTax };
   };
   const rows = P.map(row), tot = sum(rows, r => Math.max(0, r.avail));
   let w;
@@ -3938,8 +3938,7 @@ function sheetNature(){
       <div class="range-l"><span>Part professionnelle</span><b class="num" id="f-pro-v">${s.pro} %</b></div>
       <input type="range" id="f-pro" min="5" max="95" step="5" value="${s.pro}" aria-label="Part professionnelle en pourcentage">
       <div class="muted small num" id="f-pro-eq">${y ? `≈ ${eur(y*s.pro/100)} pro et ${eur(y*(100-s.pro)/100)} privé par an` : 'Par exemple : voiture utilisée à 40 % pour l\'activité.'}</div></div></div>` : ''}
-    ${s.nature==='mixed' ? `<div style="margin-top:10px"><span class="flabel">Payé depuis</span><div class="seg" role="group" aria-label="Compte qui paie"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${s.payer==='perso'?100:0}%)"></span>
-      <button data-payer="pro" aria-pressed="${s.payer!=='perso'}">Compte pro</button><button data-payer="perso" aria-pressed="${s.payer==='perso'}">${s.who ? 'Compte privé' : 'Compte commun'}</button></div></div>` : ''}
+    ${s.nature !== 'private' ? `<p class="hint" style="margin-top:8px">Payé par le compte pro. La part pro est un frais de l'activité ; la part privée ${s.who ? 'reste une dépense personnelle' : 'compte comme participation à la maison (déduite du virement au commun)'}.</p>` : ''}
     <p class="hint">${s.nature==='private' ? 'Compte uniquement dans le budget privé.' : s.nature==='pro' ? (s.kind==='income' ? 'Revenu de ton activité indépendante.' : 'Frais de ton activité, déductibles le cas échéant.') : (s.payer==='perso' ? 'La part pro est déductible ; la dépense est payée par le compte ' + (s.who ? 'privé.' : 'commun.') : 'Payée en entier par le compte pro ; seule la part pro est déductible.')}</p>`;
   const r = $('#f-pro');
   if(r) r.addEventListener('input', () => { sheet.pro = +r.value; $('#f-pro-v').textContent = r.value + ' %';
@@ -4079,7 +4078,7 @@ async function saveSheet(){
     cat: s.cat || (s.kind==='income'?'autres':'divers'), due: s.freq==='multi' ? '' : (s.due||''), end: (s.freq==='once' || s.freq==='multi') ? '' : (s.end||''), saved: isProvision({kind:s.kind,freq:s.freq}) ? Math.max(0, +s.saved||0) : 0,
     pro: s.nature==='private' ? 0 : s.nature==='pro' ? 100 : Math.min(95, Math.max(5, Math.round(+s.pro||50))),
     variable: !!s.variable,
-    payer: s.nature === 'mixed' && s.payer === 'perso' ? 'perso' : '',
+    payer: '',
     flex: s.flexSel === undefined ? s.flex : (s.flexSel === isFlex({ ...s, flex: undefined }) ? undefined : s.flexSel),
     who: hasPeople() && people().includes(s.who) ? s.who : '',
     createdAt: s.createdAt || Date.now() };
