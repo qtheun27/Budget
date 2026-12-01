@@ -1948,18 +1948,19 @@ function viewBudget(){
 function yearSummary(){
   const MI = modeInfo(), R = yearRows(), SQ = serreSeq(0), last = R[11];
   const restY = sum(R, r => Math.max(0, r.rest)), Bend = Math.max(0, SQ.hs[11].B);
-  let cum = 0, need = 0; for(let j = 12; j < Math.min(SQ.rh.length, 24); j++){ cum += SQ.rh[j]; need = Math.max(need, -cum); }
-  const keepN = Math.min(Bend, need), free = Math.max(0, Bend - keepN);
+  // Libre : ce qu'on peut sortir de la réserve aujourd'hui en gardant tout, sans qu'aucun mois des 2 prochaines années ne manque d'argent.
+  const AK = engineSeq(false, 31, false).raw; let B = MI.st.sav - MI.st.debt, low = B; for(let j = 0; j < 24 && j < AK.length; j++){ B += AK[j]; low = Math.min(low, B); }
+  const cushion = 3 * MI.fixed, free = Math.max(0, Math.min(MI.st.sav, low) - cushion), freeR = Math.floor(free / 10) * 10;
   const end = `${MONTHS_L[last.month]} ${last.year}`;
-  const prop = free >= 60
-    ? `<div class="ys-prop">${ic('star', 2)}<div><b>Projet long terme</b><p>${eur(free, 0)} de la réserve ne seront pas nécessaires l'an prochain. Vous pouvez les placer dès maintenant, en une fois, sur un projet : épargne-pension, apport pour un bien, placement à long terme.${MI.key === 'serre' ? ' Pendant les mois en Serré, la ligne sera en pause, sauf si vous la gardez.' : ''}</p>
-        <button class="btn tint press" data-act="prop-add" data-label="Projet long terme" data-amt="${Math.floor(free / 10) * 10}" data-freq="once" data-due="${iso(today0())}">Placer ${eur(Math.floor(free / 10) * 10, 0)} sur un projet</button></div></div>`
-    : `<div class="ys-prop off">${ic('star', 2)}<div><b>Projet long terme</b><p>Pas encore de surplus cette année : toute la réserve sert aux mois lourds${need > 0.5 ? " de l'an prochain" : ''}.${restY > 0.5 ? ` Si vous n'avez pas besoin de tout le reste (${eur(restY / 12, 0)} par mois en moyenne), vous pouvez en mettre une partie sur un projet.` : ''}</p>
+  const prop = freeR >= 50
+    ? `<div class="ys-prop">${ic('star', 2)}<div><b>Projet long terme</b><p>${eur(freeR, 0)} de la réserve ne servent à aucun mois lourd des deux prochaines années, en gardant ${eur(cushion, 0)} de sécurité (3 mois de charges fixes). Vous pouvez les sortir dès maintenant pour un projet : épargne-pension, apport pour un bien, placement à long terme. Une fois le virement fait, touchez le bouton : la réserve est mise à jour.${MI.key === 'serre' ? ' Pendant les mois en Serré, la ligne sera en pause, sauf si vous la gardez.' : ''}</p>
+        <button class="btn tint press" data-act="sd-place" data-amt="${freeR}">J'ai placé ${eur(freeR, 0)} sur un projet</button></div></div>`
+    : `<div class="ys-prop off">${ic('star', 2)}<div><b>Projet long terme</b><p>Pas de réserve en trop : elle sert aux mois lourds des deux prochaines années et à garder 3 mois de charges de sécurité.${restY > 0.5 ? ` Si vous n'avez pas besoin de tout le reste (${eur(restY / 12, 0)} par mois en moyenne), vous pouvez en mettre une partie sur un projet.` : ''}</p>
         ${restY >= 120 ? `<button class="btn gray press" data-act="prop-add" data-label="Projet long terme" data-amt="${Math.floor(restY / 12 / 2 / 5) * 5}">Créer un projet</button>` : ''}</div></div>`;
   return `<section class="card ys"><div class="card-h"><h2>L'année en résumé</h2></div>
     <div class="ys-k"><div><span>Reste sur l'année</span><b class="num">${eur(restY, 0)}</b><small>${eur(restY / 12, 0)} par mois en moyenne</small></div>
-      <div><span>Réserve fin ${end}</span><b class="num">${eur(Bend, 0)}</b><small>${keepN > 0.5 ? `dont ${eur(keepN, 0)} pour l'an prochain` : 'rien à garder pour l\'an prochain'}</small></div>
-      <div><span>Libre pour un projet</span><b class="num in">${eur(free, 0)}</b><small>la réserve en trop</small></div></div>
+      <div><span>Réserve fin ${end}</span><b class="num">${eur(Bend, 0)}</b><small>prévue en suivant le plan</small></div>
+      <div><span>Libre pour un projet</span><b class="num in">${eur(freeR, 0)}</b><small>mois lourds et 3 mois de sécurité gardés</small></div></div>
     ${prop}</section>`;
 }
 /** Les 12 mois du plan (mêmes calculs que Mon mois). */
@@ -2482,7 +2483,7 @@ function planColumns(off = 0){
       const f = c.f(l) * pauseF(l, per.start); if(!(f > 0)) return;
       const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
       if(l.kind === 'income'){ const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
-      if(l.cat === 'epargne'){ const a = (isProvision(l) ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }
+      if(l.cat === 'epargne'){ const a = (isProvision(l) && l.freq !== 'once' ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }   // un versement unique compte en entier le mois de sa date
       if(!isProvision(l)){ const a = inP() * f; if(a) r.cur.push({ l, a }); return; }
       const dates = occurrences(l, ms, me) || [], amount = (+l.amount || 0) * f, rythme = yearlyRaw(l) / 12 * f;
       r.prov.push({ l, a: rythme, f });
@@ -4250,7 +4251,7 @@ function sheetDates(){
 `;
   const hint = $('#f-hint'); if(hint) hint.remove();
   const ei = $('#f-end-info'); if(ei) ei.remove();
-  $('#f-dates').insertAdjacentHTML('afterend', `<p class="hint" id="f-hint">${prov ? 'Une provision sera créée : l\'appli calcule combien mettre dans la réserve chaque mois pour être prêt à l\'échéance.' : s.freq==='weekly' ? 'Les dépenses hebdomadaires sont converties sur 52 semaines par an.' : 'La date est facultative. Elle sert à l\'échéancier.'}</p>`);
+  $('#f-dates').insertAdjacentHTML('afterend', `<p class="hint" id="f-hint">${s.cat === 'epargne' && s.freq === 'once' ? 'Versement unique : il compte en entier le mois de sa date.' : s.cat === 'epargne' && prov ? 'Épargne à date : l\'appli la répartit en parts égales chaque mois.' : prov ? 'Dépense à date : en Équilibré, sa part de chaque mois va dans la réserve, qui la paie le jour venu ; en Serré, elle compte en entier le mois où elle tombe.' : s.freq==='weekly' ? 'Les dépenses hebdomadaires sont converties sur 52 semaines par an.' : 'La date est facultative. Elle sert à l\'échéancier.'}</p>`);
   $('#f-dates').insertAdjacentHTML('afterend', `<p class="hint" id="f-end-info" style="margin-top:-8px"></p>`);
   const due = $('#f-due'); if(due) due.addEventListener('change', ()=>{ sheet.due = due.value; sheetEndInfo(); });
   const en = $('#f-end'); if(en) en.addEventListener('change', ()=>{ sheet.end = en.value; sheetEndInfo(); });
@@ -4459,6 +4460,8 @@ document.addEventListener('click', async e => {
       toast(on ? `${l.label} gardée : reste ${eur(before, 0)} → ${eur(after, 0)}` : `${l.label} n'est plus gardée${monthPlan(0).warn.length ? '' : ' : ça passe ✓'}`); return; }
     case 'keep-open': openKeepSheet(); return;
     case 'nets-open': openNets(); return;
+    case 'sd-place': { const a = +d.amt || 0, st0 = state.meta.start || {}; if(a < 1) return; const sv = { ...st0, sav: Math.max(0, (+st0.sav || 0) - a), debt: +st0.debt || 0, at: Date.now() };
+      await Store.saveStart(sv); toast(`Réserve mise à jour : ${eur(sv.sav, 0)}`); return; }
     case 'nets-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)), U = people().length >= 2 ? people() : ['all'], ps = {}, cl = {};
       U.forEach(u => { const a = v(`#st-ps-${CSS.escape(u)}`), b = v(`#st-cl-${CSS.escape(u)}`); if(a) ps[u] = a; if(b) cl[u] = b; });
       const sv = { sav:0, debt:0, ...(state.meta.start || {}) }; delete sv.ps; delete sv.cl; if(Object.keys(ps).length) sv.ps = ps; if(Object.keys(cl).length) sv.cl = cl;
