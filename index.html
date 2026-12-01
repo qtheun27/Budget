@@ -1265,7 +1265,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796161021' || 0;
+const BUILD = +'1796163094' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2503,9 +2503,10 @@ function forecastCard(){
 /* ================= plan du mois : quoi garder, quoi provisionner, par compte ================= */
 /** Colonnes : Commun, chaque membre en privé, et en pro s'il a une activité. Seul : Privé et Pro. */
 /** Jour où commence le mois budgétaire : réglé par l'utilisateur, sinon le jour du premier salaire, sinon le 1er. */
-const payday = () => { const o = +ls.get('bf.payday', 0); if(o >= 1 && o <= 28) return o;
-  const ds = state.lines.filter(l => l.kind === 'income' && l.cat === 'salaire' && l.freq === 'monthly' && !proPart(l) && isActive(l) && validDate(l.due)).map(l => parseDate(l.due).getDate());
-  return ds.length ? Math.min(28, Math.min(...ds)) : 1; };
+/** Le mois budgétaire est le mois civil. Les rentrées mensuelles qui arrivent en fin de mois (à partir du 15) servent au mois suivant :
+ *  le budget de décembre compte les salaires de fin novembre et ce qui rentre en décembre (primes…). */
+const payday = () => 1;
+const endIncome = l => l.kind === 'income' && l.freq === 'monthly' && validDate(l.due) && parseDate(l.due).getDate() >= 15;
 /** Période budgétaire (d'un salaire à l'autre). off = 0 : période en cours, 1 : suivante… Nommée d'après le mois qu'elle finance. */
 function budgetPeriod(off = 0){
   const t = today0(), D = payday(); let y = t.getFullYear(), m = t.getMonth();
@@ -2545,7 +2546,9 @@ function planColumns(off = 0){
     act.forEach(l => {
       const f = c.f(l) * pauseF(l, per.start); if(!(f > 0)) return;
       const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
-      if(l.kind === 'income'){ const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
+      if(l.kind === 'income'){
+        if(endIncome(l)){ const occ = occurrences(l, addMonths(ms, -1), addMonths(me, -1)) || []; const a = occ.length * (+l.amount || 0) * f; if(a) r.inc.push({ l, a, d: occ[0], prev: true }); return; }   // salaire de fin du mois précédent
+        const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
       if(l.cat === 'epargne'){ const a = (isProvision(l) && l.freq !== 'once' ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }   // un versement unique compte en entier le mois de sa date
       if(!isProvision(l)){ const a = inP() * f; if(a) r.cur.push({ l, a }); return; }
       const dates = occurrences(l, ms, me) || [], amount = (+l.amount || 0) * f, rythme = yearlyRaw(l) / 12 * f;
@@ -3041,10 +3044,11 @@ function monthPlan(off = 0){
       const tOut = tr.find(t => t.from.key === a.key && pick(t.to) && t.a + err >= 1), tIn = tr.find(t => t.to.key === a.key && pick(t.from) && t.a - err >= 1);
       if(tOut){ tOut.a += err; tOut.det[tOut.det.length - 1].a += err; return true; } if(tIn){ tIn.a -= err; tIn.det[tIn.det.length - 1].a -= err; return true; } return false; };
     const isPv = c => !isExt(c) && c.key !== 'common' && !c.pro;
+    const hasExt = c => tr.some(t => (t.from.key === c.key && isExt(t.to)) || (t.to.key === c.key && isExt(t.from)));
     for(let n = 0; n < 3; n++){
-      const hasExt = c => tr.some(t => (t.from.key === c.key && isExt(t.to)) || (t.to.key === c.key && isExt(t.from)));
       build().filter(a => !isPv(a.c)).forEach(a => fix(a, isExt) || fix(a, c => isPv(c) && hasExt(c)) || fix(a, isPv));   // commun et pro finissent à 0
-      build().filter(a => isPv(a.c)).forEach(a => fix(a, isExt) || fix(a, c => c.key === 'common')); }  // le privé finit sur son libre
+      build().filter(a => isPv(a.c)).forEach(a => fix(a, isExt) || fix(a, c => c.key === 'common' && hasExt(c))); }
+    build().filter(a => !isPv(a.c)).forEach(a => fix(a, isExt) || fix(a, c => isPv(c) && hasExt(c)));  // le privé finit sur son libre
     // s'il reste quelques centimes (aucun virement vers la réserve ce mois-là), ils vont au libre de la personne
     build().filter(a => isPv(a.c)).forEach(a => { const err = a.rest - (target[a.key] || 0); if(Math.abs(err) < 0.01 || Math.abs(err) > 5) return;
       const u = persons.find(x => pvOf(x).key === a.key); if(u) out[u].free += err; }); }
@@ -3331,9 +3335,13 @@ function realOf(off){
 /** Le plan d'actions du mois, dans l'ordre des dates. */
 function actionPlan(MP){
   const multi = people().length >= 2, D = MP.P.per.start, out = [], zero = MP.MI.key === 'serre';
+  // un virement part le jour où l'argent arrive sur le compte (salaire de fin du mois précédent, sinon début du mois)
+  const incD = {}; MP.P.cols.forEach(c => c.r.inc.forEach(x => { if(x.d && (!incD[c.key] || x.d < incD[c.key])) incD[c.key] = x.d; }));
+  const allD = Object.values(incD).sort((a, b) => a - b), first = allD[0] || D;
+  const dOf = c => incD[c.key] || (c.key === 'common' || isExt(c) ? first : D);
   const lbl = c => accLabel(c, multi);
   if(MP.debtTot > 0.5) out.push({ d: D, t: 'Rembourser le découvert ou la carte', s: 'avant tout le reste : ça coûte des intérêts', a: MP.debtTot, k: 'warn' });
-  MP.transfers.forEach(t => { const why = t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · ');
+  MP.transfers.forEach(t => { const why = t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · '), D = isExt(t.from) ? dOf(t.to) : dOf(t.from);
     if(t.from.ext === 'card') out.push({ d: D, t: `Payer avec ${lbl(t.from).replace('Carte', 'la carte de')}`, s: 'prélevée sur le compte privé le mois prochain', a: t.a, k: 'res' });
     else if(t.from.ext === 'ep') out.push({ d: D, t: `Virer de ${lbl(t.from).replace('Épargne', "l'épargne de")} vers ${lbl(t.to)}`, s: 'avance remboursée dès que possible', a: t.a, k: 'res' });
     else if(t.to.ext === 'ep') out.push({ d: D, t: `Rembourser ${lbl(t.to).replace('Épargne', "l'épargne de")} depuis ${lbl(t.from)}`, s: why, a: t.a, k: 'res' });
@@ -3421,7 +3429,7 @@ function jetContext(){
   const L = [], e0 = v => eur(Math.abs(v) < 0.5 ? 0 : v, 0), act = state.lines.filter(l => isActive(l) && !l.example);
   const MP = monthPlan(0), MI = MP.MI, P = MP.P, per = P.per;
   const who = l => { const u = whoOf(l); return u ? firstName(u) : (people().length >= 2 ? 'commun' : ''); };
-  L.push(`Date : ${today0().toLocaleDateString('fr-BE')}. Mois budgétaire : ${periodText(per)} (salaire du ${per.D}).`);
+  L.push(`Date : ${today0().toLocaleDateString('fr-BE')}. Mois budgétaire : ${MONTHS_L[P.month]} ${P.year} (mois civil ; les salaires et rentrées mensuelles reçus en fin de mois précédent servent à ce mois-ci).`);
   if(people().length >= 2) L.push(`Foyer : ${people().map(firstName).join(' et ')}. Je suis ${firstName(state.user.uid)}. Partage du commun : ${(SPLIT_MODES[(state.meta.split || {}).mode] || 'à parts égales').toLowerCase()}.`);
   L.push(`Mode choisi par l'appli : ${MI.mode.label}. Sur 12 mois en gardant tout : ${MI.year < 0 ? '−' : '+'}${e0(Math.abs(MI.year))}.${MI.key !== 'serre' ? ` Reste moyen du foyer : ${e0(MI.margin)} par mois.` : ''}${MI.key === 'serre' ? ` Réserve qu'il faudrait en plus : ${e0(MI.eff)}. Objectif Équilibré : ${MI.exit ? `${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas en vue sur 18 mois'}.` : ''}`);
   if(MI.st.sav || MI.st.debt){ const SI = savingsInfo(); L.push(`Réserve déclarée : ${e0(MI.st.sav)} (réservé pour les mois durs ${e0(SI.reserved)}, libre ${e0(SI.free)}), dette ${e0(MI.st.debt)}.`); }
