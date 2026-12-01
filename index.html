@@ -1226,7 +1226,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796141483' || 0;
+const BUILD = +'1796147632' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2881,7 +2881,7 @@ function budgetList(k, anim = ''){
     if(monthly.length) html += head('Chaque mois', eur(sum(monthly, l => perPeriod(l)))) + list(monthly);
   } else {
     const G = {}; act.forEach(l => (G[catOf(l)] = G[catOf(l)] || []).push(l));
-    html = Object.entries(G).sort((a, b) => catName(a[1][0]).localeCompare(catName(b[1][0]), 'fr')).map(([, items]) => head(catName(items[0]), eur(sum(items, l => perPeriod(l)))) + list(items.sort(byLabel))).join('');
+    html = Object.entries(G).sort((a, b) => catName(a[1][0]).localeCompare(catName(b[1][0]), 'fr')).map(([, items]) => head(catName(items[0]), eur(sum(items, l => perPeriod(l)))) + list(items.sort((a, b) => yearlyRaw(b) * shareOf(b) - yearlyRaw(a) * shareOf(a) || byLabel(a, b)))).join('');   // dans une catégorie : de la plus grande dépense à la plus petite
   }
   if(done.length) html += `<div class="group-h"><span>Terminés</span><span>${done.length}</span></div><div class="list" style="opacity:.62">${done.sort(byLabel).map(l => budgetRow(l, '', P_, serre)).join('')}</div>`;
   return html;
