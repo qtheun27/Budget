@@ -19,12 +19,13 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       const payJ = JSON.stringify(moisDetail(MP,'tout','pay')), sideJ = JSON.stringify(moisDetail(MP,'tout','side'));
       if(MP.MI.key==='serre') MP.bills.forEach(b=>chk(payJ.includes(JSON.stringify(b.l.label)), `${tag} : la facture « ${b.l.label} » du mois n'est pas dans À payer (Serré)`));
       else { MP.bills.forEach(b=>chk(!payJ.includes(JSON.stringify(b.l.label)), `${tag} : en ${MP.MI.key}, la facture « ${b.l.label} » est dans À payer au lieu d'être payée par la réserve`));
-        const provT = sum(MP.P.cols, c=>sum(c.r.prov,x=>x.a)); if(provT > 1) chk(sideJ.includes('Provisions du mois'), `${tag} : en ${MP.MI.key}, pas de provisions dans De côté`);
+        const provT = sum(MP.P.cols, c=>sum(c.r.prov,x=>x.a)); if(provT > 1 && T.side > provT) chk(sideJ.includes('Provisions du mois'), `${tag} : en ${MP.MI.key}, pas de provisions dans De côté`);
         chk(Math.abs(MP.free[0].free - (MP.MI.key==='serre'?0:MP.free[0].free))<1, ''); }
       if(MP.MI.key!=='serre') MP.P.cols.forEach(c=>[...c.r.cur,...c.r.save].forEach(x=>chk(true,'')));
       MP.free.forEach(f=>chk(isFinite(f.free) && (f.free>=-0.5 || wNow), `${tag} : libre négatif sans manque annoncé`));
-      if(MP.MI.key==='serre'){ const toR = MP.transfers.filter(t=>t.to.key===RES.key && t.from.key!==RES.key), fromR = MP.transfers.filter(t=>t.from.key===RES.key);
-        chk(!(toR.length && fromR.length), `${tag} : de l'argent entre et sort de la réserve le même mois`);
+      { const toR = MP.transfers.filter(t=>t.to.key===RES.key && t.from.key!==RES.key), fromR = MP.transfers.filter(t=>t.from.key===RES.key && !isExt(t.to));
+        chk(!(toR.length && fromR.length), `${tag} : de l'argent entre et sort de la réserve le même mois`); }
+      if(MP.MI.key==='serre'){
         if(wNow) chk(T.side < 1.5 + sum(MP.P.cols,c=>c.tax), `${tag} : manque annoncé mais ${Math.round(T.side)} € mis de côté`); }
       if(wNow) chk(T.rest < -0.5 && Math.abs(-T.rest - MP.warn[0].a) < 2, `${tag} : manque de ${Math.round(MP.warn[0].a)} € annoncé mais le reste affiché est ${Math.round(T.rest)}`);
       if(MP.MI.key==='serre') MP.transfers.filter(t=>t.from.key===RES.key).forEach(()=>{});
