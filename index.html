@@ -1243,7 +1243,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796151875' || 0;
+const BUILD = +'1796152441' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1978,7 +1978,7 @@ function yearStrategy(){
     : MI.key === 'respire' ? "Chaque facture à date est provisionnée tous les mois, la réserve paie les grosses factures, et la marge peut travailler pour vous (épargne-pension, projets, placement)."
     : "Chaque facture à date est provisionnée tous les mois et la réserve la paie le jour venu : le reste est à peu près le même chaque mois.";
   const steps = [
-    hard.length ? `<li><b>Mois lourds</b>, où la réserve${hard.some(r => r.nets > 0.5) ? ' et les filets paient' : ' paie'} une partie des dépenses : ${hard.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`).join(', ').replace(/, ([^,]*)$/, ' et $1')}. On les prépare les mois d'avant.</li>` : '<li><b>Pas de mois lourd</b> : chaque mois paie ses dépenses.</li>',
+    hard.length ? `<li><b>Mois lourds</b>, où la réserve${hard.some(r => r.nets > 0.5) ? ' et les renforts paient' : ' paie'} une partie des dépenses : ${hard.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`).join(', ').replace(/, ([^,]*)$/, ' et $1')}. On les prépare les mois d'avant.</li>` : '<li><b>Pas de mois lourd</b> : chaque mois paie ses dépenses.</li>',
     peakB > 0.5 ? `<li><b>Réserve</b> : elle monte jusqu'à ${eur(peakB, 0)} avant d'être utilisée, puis se reconstitue dans l'année.</li>` : '',
     manque.length ? `<li class="bad"><b>Ça ne passe pas</b> en ${mlist(manque)} : il manque ${eur(-sum(manque, r => r.rest), 0)} au total. Voir Mon mois pour quoi ne plus garder.</li>` : '',
     `<li><b>Reste à dépenser</b> : ${eur(restY, 0)} sur l'année, soit ${eur(restY / 12, 0)} par mois en moyenne${multi ? ', partagé selon la règle du commun' : ''}.</li>`,
@@ -1997,7 +1997,7 @@ function yearMonths(){
   const R = yearRows(), open = state.yOpen || {};
   const note = r => { const n = [];
     if(r.short) n.push('<span class="bad">Ça ne passe pas</span>');
-    if(r.nets > 0.5) n.push(`filets ${eur(r.nets, 0)}`);
+    if(r.nets > 0.5) n.push(`renforts ${eur(r.nets, 0)}`);
     if(r.big.length) n.push(`${r.big.slice(0, 2).map(b => esc(b.l.label)).join(', ')}${r.big.length > 2 ? ` +${r.big.length - 2}` : ''}${r.zero ? '' : ' (payé par la réserve)'}`);
     return n.join(' · ') || 'Mois sans facture à date'; };
   const card = r => { const T = r.T, on = open.o === r.o ? open.k : null;
@@ -3057,7 +3057,7 @@ function openSD(){
     <div class="sd-f"><label>Réserve aujourd'hui<small>Comptes épargne, prime ou somme reçue d'un coup${days != null ? ` · dernière mise à jour il y a ${days} jour${days > 1 ? 's' : ''}` : ''}</small><input class="inp" id="st-sav" inputmode="decimal" placeholder="0 €" value="${st.sav ? Math.round(st.sav) : ''}"></label>
     <label>Dettes à rembourser<small>Découvert, carte de crédit pas encore prélevée</small><input class="inp" id="st-debt" inputmode="decimal" placeholder="0 €" value="${st.debt ? Math.round(st.debt) : ''}"></label>
     ${multi ? `<label>La dette est sur le compte de<select class="inp" id="st-who"><option value="">Partagée entre nous</option>${people().map(u => `<option value="${esc(u)}"${st.who === u ? ' selected' : ''}>${esc(firstName(u))}</option>`).join('')}</select></label>` : ''}</div>
-    <details class="f-more sd-nets"${Object.values(st.ps).some(v => v > 0) || Object.values(st.cl).some(v => v > 0) ? ' open' : ''}><summary>Filets pour les mois difficiles</summary>
+    <details class="f-more sd-nets"${Object.values(st.ps).some(v => v > 0) || Object.values(st.cl).some(v => v > 0) ? ' open' : ''}><summary>Renforts pour les mois difficiles : carte de crédit et épargne perso</summary>
       <p class="muted small" style="margin:4px 0 8px">Seulement si la réserve ne suffit pas. D'abord la carte (si le mois suivant peut la rembourser), puis l'épargne perso, remboursée par le foyer dès que possible.</p>
       <div class="sd-f">${(multi ? people() : ['all']).map(u => { const n = multi ? ` ${deN(esc(firstName(u)))}` : '';
         return `<label>Épargne perso${n}<small>Compte à soi, pas compris au-dessus</small><input class="inp" id="st-ps-${esc(u)}" inputmode="decimal" placeholder="0 €" value="${st.ps[u] ? Math.round(st.ps[u]) : ''}"></label>
@@ -3079,7 +3079,7 @@ function netsCard(MP){
   const parts = [...n.card.filter(([, a]) => a > 0.5).map(([u, a]) => `la carte${nm(u)} (<b class="num">${eur(a, 0)}</b>, prélevée le mois suivant)`),
     ...n.pers.filter(([, a]) => a > 0.5).map(([u, a]) => `l'épargne${nmE(u)} (<b class="num">${eur(a, 0)}</b>)`)];
   const MPn = n.now ? MP : monthPlan(n.off), back = MPn.nets.back;
-  return `<section class="card m-net"><div class="m-short-h">${jet('reflechit', 44)}<div><b>${n.now ? 'Ce mois-ci' : MONTHS_CAP(n.month)} passe grâce aux filets</b><span>On utilise ${parts.join(' et ')}.${back ? ` L'épargne est remboursée d'ici ${MONTHS_L[back.month]} ${back.year} : d'ici là, pas de reste à dépenser.` : ''}</span></div></div>
+  return `<section class="card m-net"><div class="m-short-h">${jet('reflechit', 44)}<div><b>${n.now ? 'Ce mois-ci' : MONTHS_CAP(n.month)} passe grâce aux renforts</b><span>On utilise ${parts.join(' et ')}.${back ? ` L'épargne est remboursée d'ici ${MONTHS_L[back.month]} ${back.year} : d'ici là, pas de reste à dépenser.` : ''}</span></div></div>
     <div class="m-short-a"><button class="btn gray press" data-act="sd-open">Ma réserve</button></div></section>`;
 }
 function shortageCard(MP){
@@ -3124,7 +3124,7 @@ function moisDetail(MP, scope, k){
     ...(a.c.tax > 0.5 ? [it('Impôt estimé', a.c.tax, 'à mettre dans la réserve')] : []).filter(() => serre) ];
   if(scope === 'tout'){
     if(k === 'inc'){ A.forEach(a => grp(a.name, incItems(a.c))); grp('Repris de la réserve', MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)).map(t => it(accLabel(t.to, multi), t.a, t.det.map(x => x.t).join(', '))));
-      grp('Filets de sécurité', MP.transfers.filter(t => t.from.ext).map(t => it(accLabel(t.from, multi), t.a, t.det.map(x => x.t).join(', ')))); }
+      grp('Renforts', MP.transfers.filter(t => t.from.ext).map(t => it(accLabel(t.from, multi), t.a, t.det.map(x => x.t).join(', ')))); }
     if(k === 'pay') A.forEach(a => grp(a.name, payItems(a)));
     if(k === 'side'){ A.forEach(a => grp(a.name, sideOf(a))); grp('Réserve', MP.transfers.filter(t => t.from.key === RES.key && isExt(t.to)).flatMap(t => t.det.map(x => it(x.t, x.a, `vers ${accLabel(t.to, multi)}`)))); }
     if(k === 'rest'){ const T = moisTotals(MP, 'tout');
@@ -3237,8 +3237,8 @@ function jetContext(){
   L.push(`Mode choisi par l'appli : ${MI.mode.label}. Sur 12 mois en gardant tout : ${MI.year < 0 ? '−' : '+'}${e0(Math.abs(MI.year))}.${MI.key !== 'serre' ? ` Reste moyen du foyer : ${e0(MI.margin)} par mois.` : ''}${MI.key === 'serre' ? ` Réserve qu'il faudrait en plus : ${e0(MI.eff)}. Objectif Équilibré : ${MI.exit ? `${MONTHS_L[MI.exit.month]} ${MI.exit.year}` : 'pas en vue sur 18 mois'}.` : ''}`);
   if(MI.st.sav || MI.st.debt){ const SI = savingsInfo(); L.push(`Réserve déclarée : ${e0(MI.st.sav)} (réservé pour les mois durs ${e0(SI.reserved)}, libre ${e0(SI.free)}), dette ${e0(MI.st.debt)}.`); }
   { const st = MI.st, U = Object.keys(st.ps), nmU = u => u === 'all' ? 'perso' : firstName(u);
-    if(U.some(u => st.ps[u] || st.cl[u])) L.push(`Filets déclarés : ${U.map(u => `${nmU(u)} épargne perso ${e0(st.ps[u])}, plafond carte ${e0(st.cl[u])}`).join(' ; ')}.`);
-    const n = MP.nets?.next; if(n) L.push(`Filets prévus : en ${MONTHS_L[n.month]}, ${[...n.card.map(([u, a]) => `carte ${nmU(u)} ${e0(a)}`), ...n.pers.map(([u, a]) => `épargne ${nmU(u)} ${e0(a)}`)].join(', ')}.`); }
+    if(U.some(u => st.ps[u] || st.cl[u])) L.push(`Renforts déclarés : ${U.map(u => `${nmU(u)} épargne perso ${e0(st.ps[u])}, plafond carte ${e0(st.cl[u])}`).join(' ; ')}.`);
+    const n = MP.nets?.next; if(n) L.push(`Renforts prévus : en ${MONTHS_L[n.month]}, ${[...n.card.map(([u, a]) => `carte ${nmU(u)} ${e0(a)}`), ...n.pers.map(([u, a]) => `épargne ${nmU(u)} ${e0(a)}`)].join(', ')}.`); }
   if(MI.ends.length) L.push(`Crédits qui se terminent : ${MI.ends.map(l => `${l.label} (${e0(yearlyRaw(l) / 12)}/mois, fin ${l.end})`).join(' ; ')}.`);
   L.push('Ce mois-ci, par compte (rentrées / à payer / réserve / reste) :');
   MP.accounts.forEach(a => L.push(`- ${a.name} : +${e0(a.inc)} / ${e0(a.pay)} / ${e0(a.side)} / ${e0(a.rest)}`));
