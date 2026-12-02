@@ -459,6 +459,9 @@ button.row:hover{background:var(--fill2)}
 .rl-d>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:6px 0}.rl-d>summary::-webkit-details-marker{display:none}.rl-d>summary .muted{margin-left:auto}.rl-d>summary svg{width:16px;height:16px;transform:rotate(90deg);transition:transform .2s;color:var(--fg2)}.rl-d[open]>summary svg{transform:rotate(-90deg)}
 .act-alt{display:flex;gap:8px;flex-wrap:wrap}.act-alt .btn{flex:1}
 .y-mv{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;margin-top:-2px}.y-take{color:var(--orange);font-weight:600}.y-give{color:var(--green);font-weight:600}
+.yr{border-top:.5px solid var(--sep);padding-top:8px;display:flex;flex-direction:column;gap:6px}.yr-r{display:grid;grid-template-columns:64px repeat(3,minmax(0,1fr));gap:6px;align-items:baseline;font-size:14px}.yr-r.yr-4{grid-template-columns:60px repeat(4,minmax(0,1fr))}.yr-r>span{font-size:12px;color:var(--fg2);font-weight:600}.yr-r b{font-size:14.5px;text-align:right}
+.yr-h{font-size:12px;color:var(--fg2);font-weight:700;text-transform:uppercase;letter-spacing:.04em}.yr-v{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.yr-v b{padding:0 9px;font-size:15px}.yr-v b.chg{color:var(--accent)}
+.yr-t{display:grid;grid-template-columns:64px repeat(3,minmax(0,1fr));gap:6px;font-size:11.5px;color:var(--fg2);text-align:right}.yr-imp{margin:0;font-size:13px;line-height:1.4;color:var(--fg2)}.yr-imp b{color:var(--fg)}.yr .in,.y-past .in{color:var(--green)}.yr .out,.y-past .out{color:var(--red)}
 .y-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.y-tiles .m-tile{min-height:0;padding:7px 8px;border-radius:11px}.y-tiles .m-tile b{font-size:15px;letter-spacing:-.01em}.y-tiles .m-tl{font-size:11px;gap:4px}.y-tiles .m-tl i{width:7px;height:7px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
 .y-row.hard .y-mo b{color:var(--orange)}.y-row.short .y-mo b{color:var(--red)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
 .y-in{color:var(--green);font-weight:600}.y-out{color:var(--orange);font-weight:600}
@@ -1284,7 +1287,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796222122' || 0;
+const BUILD = +'1796225742' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -2033,6 +2036,10 @@ function yearSummary(){
     <div class="ys-k4">${[['Rentrées', tot('inc'), sum(R, r => r.fromRes + r.nets) > 0.5 ? `dont ${eur(sum(R, r => r.fromRes + r.nets), 0)} repris ${sum(R, r => r.nets) > 0.5 ? '(réserve, renforts)' : 'à la réserve'}` : ''], ['À payer', tot('pay'), ''], ['Réserve', tot('side'), ''], ['Reste', restY, `${eur(restY / 12, 0)} par mois`]].map(([t, v, sub]) => `<div><span>${t}</span><b class="num">${eur(v, 0)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>
     <ul class="ys-l">
       ${li('Modes', modesTxt)}
+      ${(() => { const M = []; for(let o = -12; o <= 11; o++){ const r = monthReal(o); if(r.n) M.push({ o, r }); }
+        if(!M.length) return li('Budget et réalisé', 'rien d\'encodé pour l\'instant : le plan suppose que tout se passe comme prévu');
+        const g = sum(M, x => x.r.gap), ri = sum(M, x => x.r.inc), re = sum(M, x => x.r.exp), f = v => `${v >= 0 ? '+' : '−'}${eur(Math.abs(v), 0)}`;
+        return li('Budget et réalisé', `${M.length} mois encodé${M.length > 1 ? 's' : ''} (${M.map(x => MONTHS_L[budgetPeriod(x.o).month]).join(', ')}) : rentrées ${f(ri)}, dépenses ${f(re)} par rapport au budget, soit un écart de <b class="${g >= 0 ? 'in' : 'out'}">${f(g)}</b> ${g >= 0 ? 'mis dans la réserve' : 'repris à la réserve'}`); })()}
       ${li('Mois en déficit', heavy.length ? mlist(heavy.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`)) : 'aucun')}
       ${short.length ? `<li class="bad"><b>Ça ne passe pas</b> : ${mlist(short.map(r => `${MONTHS_L[r.month]} (−${eur(-r.rest, 0)})`))}</li>` : ''}
       ${li('Renforts', ren.length ? mlist(ren) : 'pas besoin')}
@@ -2106,6 +2113,37 @@ function detHTML(det, k, close){
   return `<div class="m-det"><div class="m-det-h"><b>${{ inc:'Rentrées', pay:'À payer', side:'Réserve', rest:'Reste' }[k]}</b>${close}</div>${det.length ? det.map(g => `<details class="m-dg"${det.length === 1 || k === 'rest' ? ' open' : ''}><summary><span>${esc(g.t)}</span><b class="num">${sgn(g.v)}</b>${ic('chev', 2.2)}</summary>
     <div class="m-dl">${g.items.map(x => `<div class="m-det-r"><span>${esc(x.t)}${x.s ? `<small>${esc(x.s)}</small>` : ''}</span><b class="num">${sgn(x.v)}</b></div>`).join('')}</div></details>`).join('') : '<p class="muted small" style="margin:0">Rien ce mois-ci.</p>'}</div>`;
 }
+/** Le réalisé d'un mois : écarts encodés (rentrées et dépenses) par rapport au budget. */
+function monthReal(off){
+  const A = Object.values(state.actuals || {}).filter(a => a.per === iso(budgetPeriod(off).start));
+  const inc = sum(A.filter(a => a.kind === 'income'), a => (+a.amount || 0) - (+a.plan || 0)), exp = sum(A.filter(a => a.kind !== 'income'), a => (+a.amount || 0) - (+a.plan || 0));
+  return { n: A.length, inc, exp, gap: inc - exp, ids: A.map(a => a.id) };
+}
+let impactCache = { k:'', v:{} };
+/** Effet de l'écart d'un mois sur les mois suivants : on refait le plan sans cet écart et on compare (reste par mois, réserve en fin d'année, mode). */
+function realImpact(off){
+  const k = engineKey(); if(impactCache.k !== k) impactCache = { k, v:{} }; if(impactCache.v[off]) return impactCache.v[off];
+  const R = monthReal(off); if(!R.n) return null;
+  const from = Math.max(0, off + 1), snap = () => { const M = Array.from({ length: 12 - from }, (_, i) => monthPlan(from + i)); return { rest: sum(M, m => moisTotals(m, 'tout').rest), n: M.length, B: serreSeq(0).hs[11].B, exit: modeInfo().exit, key: modeInfo().key }; };
+  const withA = snap(), all = state.actuals; state.actuals = Object.fromEntries(Object.entries(all).filter(([id]) => !R.ids.includes(id)));
+  let without; try { without = snap(); } finally { state.actuals = all; }
+  const v = { ...R, dRest: withA.n ? (withA.rest - without.rest) / withA.n : 0, dB: withA.B - without.B, exitW: withA.exit, exitWo: without.exit, keyW: withA.key, keyWo: without.key, n2: withA.n };
+  impactCache.v[off] = v; return v;
+}
+const impactText = I => { const p = [];
+  if(Math.abs(I.dRest) >= 1) p.push(`reste ${I.dRest > 0 ? '+' : '−'}${eur(Math.abs(I.dRest), 0)} par mois en moyenne`);
+  if(Math.abs(I.dB) >= 1) p.push(`réserve en fin d'année ${I.dB > 0 ? '+' : '−'}${eur(Math.abs(I.dB), 0)}`);
+  const ex = o => o ? `${MONTHS_L[o.month]} ${o.year}` : 'pas en vue';
+  if(I.keyW !== I.keyWo) p.push(`mode ${MODES[I.keyW].label} au lieu ${deN(MODES[I.keyWo].label)}`);
+  else if(I.keyW === 'serre' && (I.exitW && I.exitW.off) !== (I.exitWo && I.exitWo.off)) p.push(`objectif Équilibré ${ex(I.exitW)} au lieu ${deN(ex(I.exitWo))}`);
+  return p.length ? p.join(' · ') : 'aucun changement : l\'écart reste dans la réserve'; };
+/** Ligne « Réalisé » sous le budget d'un mois du Calendrier (si quelque chose a été encodé). L'écart va dans la réserve, le reste ne bouge pas. */
+function realRow(off, T){
+  const R = monthReal(off); if(!R.n) return '';
+  const I = realImpact(off), v = [T.inc + R.inc, T.pay + R.exp, T.side + R.gap, T.rest];
+  return `<div class="yr"><span class="yr-h">Réalisé</span><div class="yr-v">${v.map((x, i) => `<b class="num${i === 3 && x < -0.5 ? ' out' : ''}${Math.abs(x - [T.inc, T.pay, T.side, T.rest][i]) >= 0.5 ? ' chg' : ''}">${x < -0.5 ? '−' : ''}${eur(Math.abs(x), 0)}</b>`).join('')}</div>
+    <p class="yr-imp">Écart <b class="${R.gap >= 0 ? 'in' : 'out'}">${R.gap >= 0 ? '+' : '−'}${eur(Math.abs(R.gap), 0)}</b> ${R.gap >= 0 ? 'mis dans la réserve' : 'repris à la réserve'} (${R.n} montant${R.n > 1 ? 's' : ''} encodé${R.n > 1 ? 's' : ''}).${I ? ` <b>Impact sur les mois suivants</b> : ${impactText(I)}.` : ''}</p></div>`;
+}
 function yearMonths(){
   const R = yearRows(), open = state.yOpen || {};
   const note = r => { const n = [];
@@ -2120,10 +2158,20 @@ function yearMonths(){
       ${(() => { const P = r.moves.filter(x => x.a < -0.5), G = r.moves.filter(x => x.a > 0.5), f = A => A.map(x => `${x.t} ${eur(Math.abs(x.a), 0)}`).join(', ');
         return P.length || G.length ? `<div class="y-mv">${P.length ? `<span class="y-take">Pris : ${f(P)}</span>` : ''}${G.length ? `<span class="y-give">Remis : ${f(G)}</span>` : ''}</div>` : ''; })()}
       <div class="y-tiles">${tiles.map(([k, l, v]) => `<button class="m-tile press t-${k}${on === k ? ' on' : ''}${k === 'rest' && v < -0.5 ? ' neg' : ''}" data-act="ytile" data-off="${r.o}" data-k="${k}" aria-expanded="${on === k}"><span class="m-tl"><i></i>${l}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></button>`).join('')}</div>
-      ${on ? detHTML(moisDetail(r.MP, 'tout', on), on, `<button class="link small" data-act="ytile" data-off="${r.o}" data-k="${on}">Fermer</button>`) : ''}</section>`; };
-  return `<section class="y-months"><div class="group-h"><span>Mois par mois</span><span class="muted small" style="text-transform:none;letter-spacing:0">touche un chiffre pour le détail</span></div>
+      ${on ? detHTML(moisDetail(r.MP, 'tout', on), on, `<button class="link small" data-act="ytile" data-off="${r.o}" data-k="${on}">Fermer</button>`) : ''}
+      ${realRow(r.o, T)}</section>`; };
+  // mois passés encodés (jusqu'à 12 mois en arrière)
+  const past = []; for(let o = -1; o >= -12; o--){ if(monthReal(o).n) past.push(o); }
+  const pastCard = o => { const per = budgetPeriod(o), PI = planItems(o), pInc = sum(PI.items.filter(x => x.kind === 'income'), x => x.plan), pExp = sum(PI.items.filter(x => x.kind !== 'income'), x => x.plan), R = monthReal(o), I = realImpact(o);
+    return `<section class="card y-card y-past"><div class="y-ch"><span class="y-mo"><b>${MONTHS_L[per.month]}</b><small>${per.year} · passé</small></span></div>
+      <div class="yr-t"><span></span><span>Rentrées</span><span>Dépenses</span><span>Écart</span></div>
+      <div class="yr-r"><span>Budget</span><b class="num">${eur(pInc, 0)}</b><b class="num">${eur(pExp, 0)}</b><span></span></div>
+      <div class="yr-r"><span>Réalisé</span><b class="num">${eur(pInc + R.inc, 0)}</b><b class="num">${eur(pExp + R.exp, 0)}</b><b class="num ${R.gap >= 0 ? 'in' : 'out'}">${R.gap >= 0 ? '+' : '−'}${eur(Math.abs(R.gap), 0)}</b></div>
+      ${I ? `<p class="yr-imp"><b>Impact sur les mois suivants</b> : ${impactText(I)}</p>` : ''}</section>`; };
+  return `${past.length ? `<section class="y-months"><div class="group-h"><span>Mois passés</span><span class="muted small" style="text-transform:none;letter-spacing:0">budget et réalisé</span></div><div class="y-list">${past.reverse().map(pastCard).join('')}</div></section>` : ''}
+  <section class="y-months"><div class="group-h"><span>Mois par mois</span><span class="muted small" style="text-transform:none;letter-spacing:0">touche un chiffre pour le détail</span></div>
     <div class="y-list">${R.map(card).join('')}</div>
-    <p class="muted small" style="margin:8px 4px 0">Mois budgétaires, d'un salaire au suivant : les mêmes chiffres que dans Mon mois.</p></section>`;
+    <p class="muted small" style="margin:8px 4px 0">Mois civils ; les salaires reçus en fin de mois servent au mois suivant. Les mêmes chiffres que dans Mon mois.</p></section>`;
 }
 function viewTimeline(){
   const tl = timeline(); const avg = sum(tl,m=>m.out)/12; const max = Math.max(...tl.map(m=>Math.max(m.out, m.inc)), avg)*1.08 || 1;
@@ -3277,7 +3325,7 @@ function shortageCard(MP){
 }
 /* ================= Mon mois ================= */
 const sgn = v => `${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}`;
-const deN = n => /^[aeiouyhéèêàâîïôû]/i.test(n || '') ? `d'${n}` : `de ${n}`;
+const deN = n => /^[aeiouyhéèêàâîïôûÉÈÊÀÂÎÏÔÛ]/i.test(n || '') ? `d'${n}` : `de ${n}`;
 const isExt = c => c.key === RES.key || !!c.ext;
 const accLabel = (c, multi) => c.ext ? c.name : c.key === RES.key ? 'Réserve' : c.key === 'common' ? 'Commun' : multi ? `${firstName(c.uid)}${c.pro ? ' pro' : ''}` : (c.pro ? 'Pro' : 'Privé');
 const accChip = (c, multi) => c.ext ? `<span class="avatar sm mc-ic res">${ic(c.ext === 'card' ? 'card' : 'jar', 2)}</span>` : c.key === RES.key ? `<span class="avatar sm mc-ic res">${ic('jar', 2)}</span>` : c.key === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span>` : (multi && c.uid ? avatar(c.uid, 'sm') : `<span class="avatar sm mc-ic">${ic(c.pro ? 'case' : 'user', 2)}</span>`);
@@ -3466,7 +3514,7 @@ function viewMois(){
   const rOff = off === 0 && state.rOff === -1 ? -1 : 0, RL = off === 0 ? realOf(rOff) : null;
   const rRow = x => { const r = x.act, real = r ? +r.amount : null, diff = r ? (x.kind === 'income' ? real - x.plan : x.plan - real) : 0;
     return `<button class="rl-r press${r ? ' done' : ''}" data-act="act-line" data-line="${esc(x.l.id)}" data-off="${rOff}"><span class="rl-t"><b>${esc(x.l.label)}</b><small>${x.d ? `${x.d.getDate()} ${MONTHS[x.d.getMonth()]} · ` : ''}prévu ${eur(x.plan, 0)}</small></span>
-      <span class="rl-v">${r ? `<b class="num">${eur(real, 0)}</b>${Math.abs(diff) >= 0.5 ? `<small class="${diff > 0 ? 'in' : 'out'}">${diff > 0 ? '+' : '−'}${eur(Math.abs(diff), 0)}</small>` : '<small>comme prévu</small>'}` : '<span class="rl-add">encoder</span>'}</span></button>`; };
+      <span class="rl-v">${r ? `<b class="num">${eur(real, 0)}</b>${Math.abs(diff) >= 0.5 ? `<small class="${diff > 0 ? 'in' : 'out'}">${diff > 0 ? '+' : '−'}${eur(Math.abs(diff), 0)}</small>` : '<small>comme prévu</small>'}` : '<span class="rl-add">modifier</span>'}</span></button>`; };
   const xRow = a => `<button class="rl-r press done" data-act="act-extra" data-id="${esc(a.id)}" data-off="${rOff}"><span class="rl-t"><b>${esc(a.label || 'Sans nom')}</b><small>${a.date ? `${+a.date.slice(8)} ${MONTHS[+a.date.slice(5, 7) - 1]} · ` : ''}ajouté${a.who && multi ? ` · ${esc(firstName(a.who))}` : ''}</small></span>
       <span class="rl-v"><b class="num ${a.kind === 'income' ? 'in' : ''}">${a.kind === 'income' ? '+' : '−'}${eur(+a.amount, 0)}</b></span></button>`;
   const realHTML = RL ? (() => { const inc = RL.rows.filter(x => x.kind === 'income').sort((a, b) => b.plan - a.plan), exp = RL.rows.filter(x => x.kind === 'expense').sort((a, b) => (a.d || 0) - (b.d || 0) || b.plan - a.plan);
