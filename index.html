@@ -862,6 +862,7 @@ img.avatar{object-fit:cover;background:var(--fill)}
 .pend{display:flex;align-items:center;gap:6px;min-width:0}
 .pend span{font-size:13px;color:var(--fg2);white-space:nowrap}
 .prow .prow2{grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr) 160px;gap:8px}
+.prow.prow-d{grid-template-columns:64px minmax(0,1fr) 76px 36px}.prow.prow-d .prow2{grid-template-columns:1fr}
 .prow .prow2 input.plabel{grid-column:auto}
 .prow .ended{grid-column:1 / -1;font-size:12.5px;color:var(--fg2)}
 </style>
@@ -1032,7 +1033,8 @@ const FREQ = {
   quarterly:{label:'Trimestriel',perYear:4,months:3,unit:'/ trim.'},
   semiannual:{label:'Semestriel',perYear:2,months:6,unit:'/ 6 mois'},
   annual:{label:'Annuel',perYear:1,months:12,unit:'/ an'},
-  once:{label:'Ponctuel',perYear:1,months:0,unit:'une fois'}
+  once:{label:'Ponctuel',perYear:1,months:0,unit:'une fois'},
+  dates:{label:'Plusieurs dates / an',perYear:1,months:12,unit:'/ an'}
 };
 const PERIODS = {
   week:{label:'Semaine',key:'S',div:52,unit:'/ sem.',noun:'par semaine'},
@@ -1075,7 +1077,7 @@ const whoNow = () => hasPeople() && (state.who==='common' || people().includes(s
 const whoMatch = l => { const w = whoNow(); return w==='all' || (w==='common' ? !whoOf(l) : whoOf(l)===w); };
 const firstName = id => { const n = nameOf(id); return (n.includes('@') ? n.split('@')[0] : n.split(/\s+/)[0]) || 'Membre'; };
 const whoLabel = l => { const w = whoOf(l); return w && whoNow()==='all' && hasPeople() ? `<span class="wtag">${esc(firstName(w))}</span>` : ''; };
-const yearlyRaw = l => (l.freq==='multi' && partsOf(l).length ? multiTotal(l) : (+l.amount||0)) * (FREQ[l.freq]?.perYear || 0);
+const yearlyRaw = l => l.freq==='dates' ? sum(partsOf(l).filter(p => +p.month >= 1 && +p.month <= 12), p => +p.amount) : (l.freq==='multi' && partsOf(l).length ? multiTotal(l) : (+l.amount||0)) * (FREQ[l.freq]?.perYear || 0);
 const yearly = (l, sc) => yearlyRaw(l) * shareOf(l, sc);
 const perPeriod = (l, p=state.period, sc) => yearly(l, sc) / PERIODS[p].div;
 const inScope = (l, sc) => shareOf(l, sc) > 0 && isActive(l);
@@ -1132,6 +1134,7 @@ function multiOccurrences(l, start, end){
 }
 const daysText = l => { const ds = [...new Set(activeParts(l).map(p => +p.day))].sort((a,b) => a-b); return ds.length > 1 ? `les ${ds.slice(0,-1).join(', ')} et ${ds.at(-1)}` : ds.length ? `le ${ds[0]}` : ''; };
 function nextDue(l, from = today0()){
+  if(l.freq==='dates'){ const o = occurrences(l, from, addMonths(from, 13)); return o[0] || null; }
   if(l.freq==='multi'){ const o = multiOccurrences(l, from, addMonths(from, 2))[0]; return o ? o.date : null; }
   const d = parseDate(l.due); if(!d) return null;
   if(l.freq==='once') return d;
@@ -1160,9 +1163,15 @@ function remaining(l){
   return { count, total: count * (+l.amount || 0) };
 }
 /** Occurrences of a line falling inside [start,end). Weekly/undated monthly lines are spread evenly. */
+/** Montant d'un passage (une ligne « plusieurs dates par an » a un montant par date). */
+const occAmt = (l, d) => d && d._amt != null ? d._amt : (+l.amount || 0);
 function occurrences(l, start, end){
   const out = [];
   if(l.freq==='weekly'){ return null; }
+  if(l.freq==='dates'){ const e = endDate(l), ps = partsOf(l).filter(p => +p.month >= 1 && +p.month <= 12);
+    for(let y = start.getFullYear() - 1; y <= end.getFullYear() + 1; y++) ps.forEach(p => { const d = dayIn(y, +p.month - 1, +p.day);
+      if(d >= start && d < end && (!e || d <= e)){ d._amt = +p.amount; d._part = p; out.push(d); } });
+    return out.sort((a, b) => a - b); }
   const d = parseDate(l.due);
   if(l.freq==='once'){ if(d && d>=start && d<end) out.push(d); return out; }
   const k = FREQ[l.freq].months;
@@ -1275,7 +1284,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796221165' || 0;
+const BUILD = +'1796222122' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -1575,7 +1584,7 @@ const Store = {
   saveBalance(key, b){ state.meta.balances = { ...(state.meta.balances || {}), [key]: b }; render();
     if(F && state.hid) return this.write(F.S.updateDoc(this.hdoc(), { ['balances.' + key]: b }));
     ls.set('bf.meta', state.meta); return true; },
-  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; if(typeof b.flex !== 'boolean') delete b.flex; if(typeof b.keep !== 'boolean') delete b.keep; if(typeof b.env !== 'boolean') delete b.env; if(!b.pause || !b.pause.until || !(b.pause.until > iso(today0()))) delete b.pause; b.updatedAt = Date.now(); return b; },
+  clean(line){ const b = {...line}; delete b.id; if(b.freq !== 'multi' && b.freq !== 'dates') delete b.parts; if(!b.who) delete b.who; if(b.payer !== 'perso') delete b.payer; if(typeof b.flex !== 'boolean') delete b.flex; if(typeof b.keep !== 'boolean') delete b.keep; if(typeof b.env !== 'boolean') delete b.env; if(!b.pause || !b.pause.until || !(b.pause.until > iso(today0()))) delete b.pause; b.updatedAt = Date.now(); return b; },
 
   /* --- local (secours) --- */
   startLocal(){
@@ -1755,7 +1764,7 @@ function timeline(){
       if(l.freq==='multi'){ multiOccurrences(l, m.start, m.end).forEach(o => add(o.amt * f, o.date, o.part)); return; }
       const e = endDate(l);
       if(occ===null){ if(!e || m.start <= e) add(yearly(l)/12, null); }
-      else occ.forEach(d => add((+l.amount||0) * f, d));
+      else occ.forEach(d => add(occAmt(l, d) * f, d, d._part));
     });
   });
   return months;
@@ -1766,7 +1775,7 @@ const $ = s => document.querySelector(s);
 const tile = (catId, size) => { const c = CATS[catId] || CATS.divers || BASE_CATS.divers; return `<span class="tile" style="background:${c.color}${size?`;width:${size}px;height:${size}px`:''}">${ic(c.icon,2.1)}</span>`; };
 const approx = l => l.variable ? '<span class="approx">≈</span>' : '';
 const partName = p => p && p.label ? ` · ${esc(p.label)}` : '';
-const freqText = l => l.freq==='multi'
+const freqText = l => l.freq==='dates' ? `${eur(yearlyRaw(l))} / an · ${partsOf(l).length} date${partsOf(l).length>1?'s':''}` : l.freq==='multi'
   ? `${approx(l)}${eur(multiTotal(l))} / mois · ${activeParts(l).length} prélèvement${activeParts(l).length>1?'s':''} ${daysText(l)}`
   : `${approx(l)}${eur(+l.amount)} ${FREQ[l.freq]?.unit||''}`;
 const monthYear = d => `${MONTHS_L[d.getMonth()]} ${d.getFullYear()}`;
@@ -1967,7 +1976,7 @@ function miniTimeline(){
       ${(() => { const YR = yearRows(); return tl.map(m => { const r = YR.find(x => x.month === m.start.getMonth() && x.year === m.start.getFullYear());
         return `<i style="display:block;height:${Math.max(6,m.out/max*100)}%;border-radius:4px;background:${r?.heavy ? 'var(--orange)' : r?.short ? 'var(--red)' : 'color-mix(in srgb,var(--green) 40%,var(--fill))'}"></i>`; }).join(''); })()}
     </div>
-    <div class="muted small" style="margin-top:10px">En orange, les mois lourds : la réserve paie une partie des dépenses.</div></a>`;
+    <div class="muted small" style="margin-top:10px">En orange, les mois en déficit : la réserve paie une partie des dépenses.</div></a>`;
 }
 
 function viewBudget(){
@@ -2003,9 +2012,9 @@ function yearSummary(){
   const cushion = 3 * MI.fixed, free = Math.max(0, Math.min(MI.st.sav, low) - cushion), freeR = Math.floor(free / 10) * 10;
   const end = `${MONTHS_L[last.month]} ${last.year}`;
   const prop = freeR >= 50
-    ? `<div class="ys-prop">${ic('star', 2)}<div><b>Projet long terme</b><p>${eur(freeR, 0)} de la réserve ne servent à aucun mois lourd des deux prochaines années, en gardant ${eur(cushion, 0)} de sécurité (3 mois de charges fixes). Vous pouvez les sortir dès maintenant pour un projet : épargne-pension, apport pour un bien, placement à long terme. Une fois le virement fait, touchez le bouton : la réserve est mise à jour.${MI.key === 'serre' ? ' Pendant les mois en Serré, la ligne sera en pause, sauf si vous la gardez.' : ''}</p>
+    ? `<div class="ys-prop">${ic('star', 2)}<div><b>Projet long terme</b><p>${eur(freeR, 0)} de la réserve ne servent à aucun mois en déficit des deux prochaines années, en gardant ${eur(cushion, 0)} de sécurité (3 mois de charges fixes). Vous pouvez les sortir dès maintenant pour un projet : épargne-pension, apport pour un bien, placement à long terme. Une fois le virement fait, touchez le bouton : la réserve est mise à jour.${MI.key === 'serre' ? ' Pendant les mois en Serré, la ligne sera en pause, sauf si vous la gardez.' : ''}</p>
         <button class="btn tint press" data-act="sd-place" data-amt="${freeR}">J'ai placé ${eur(freeR, 0)} sur un projet</button></div></div>`
-    : `<div class="ys-prop off">${ic('star', 2)}<div><b>Projet long terme</b><p>Pas de réserve en trop : elle sert aux mois lourds des deux prochaines années et à garder 3 mois de charges de sécurité.${restY > 0.5 ? ` Si vous n'avez pas besoin de tout le reste (${eur(restY / 12, 0)} par mois en moyenne), vous pouvez en mettre une partie sur un projet.` : ''}</p>
+    : `<div class="ys-prop off">${ic('star', 2)}<div><b>Projet long terme</b><p>Pas de réserve en trop : elle sert aux mois en déficit des deux prochaines années et à garder 3 mois de charges de sécurité.${restY > 0.5 ? ` Si vous n'avez pas besoin de tout le reste (${eur(restY / 12, 0)} par mois en moyenne), vous pouvez en mettre une partie sur un projet.` : ''}</p>
         ${restY >= 120 ? `<button class="btn gray press" data-act="prop-add" data-label="Projet long terme" data-amt="${Math.floor(restY / 12 / 2 / 5) * 5}">Créer un projet</button>` : ''}</div></div>`;
   // les 4 chiffres de l'année (somme des 12 mois, mêmes chiffres que les cartes « Mois par mois »)
   const tot = k => sum(R, r => r.T[k]), multi = people().length >= 2, nmU = u => multi && u !== 'all' ? ` ${firstName(u)}` : '';
@@ -2024,17 +2033,17 @@ function yearSummary(){
     <div class="ys-k4">${[['Rentrées', tot('inc'), sum(R, r => r.fromRes + r.nets) > 0.5 ? `dont ${eur(sum(R, r => r.fromRes + r.nets), 0)} repris ${sum(R, r => r.nets) > 0.5 ? '(réserve, renforts)' : 'à la réserve'}` : ''], ['À payer', tot('pay'), ''], ['Réserve', tot('side'), ''], ['Reste', restY, `${eur(restY / 12, 0)} par mois`]].map(([t, v, sub]) => `<div><span>${t}</span><b class="num">${eur(v, 0)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>
     <ul class="ys-l">
       ${li('Modes', modesTxt)}
-      ${li('Mois lourds', heavy.length ? mlist(heavy.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`)) : 'aucun')}
+      ${li('Mois en déficit', heavy.length ? mlist(heavy.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`)) : 'aucun')}
       ${short.length ? `<li class="bad"><b>Ça ne passe pas</b> : ${mlist(short.map(r => `${MONTHS_L[r.month]} (−${eur(-r.rest, 0)})`))}</li>` : ''}
       ${li('Renforts', ren.length ? mlist(ren) : 'pas besoin')}
       ${li('Épargne versée', savesY > 0.5 ? `${eur(savesY, 0)} sur l'année` : 'aucune')}
       ${li('Réserve', `au plus haut ${eur(Math.max(0, hi.v), 0)} en ${MONTHS_L[hi.r.month]}, au plus bas ${lo.v < -0.5 ? `−${eur(-lo.v, 0)}` : eur(Math.max(0, lo.v), 0)} en ${MONTHS_L[lo.r.month]}, ${eur(Bend, 0)} en fin d'année`)}
       ${bills.length ? li('Plus grosses factures', mlist(bills.map(b => `${esc(b.l.label)} ${eur(b.a, 0)} en ${MONTHS_L[b.mo]}`))) : ''}
-      ${li('Libre pour un projet', `${eur(freeR, 0)} (mois lourds et 3 mois de sécurité gardés)`)}
+      ${li('Libre pour un projet', `${eur(freeR, 0)} (mois en déficit et 3 mois de sécurité gardés)`)}
     </ul>
     ${prop}</section>`;
 }
-/** Le poids d'un mois : lourd si la réserve (ou un renfort) doit payer au moins 5 % de ses rentrées (et 100 €), net de ce qu'on y met. */
+/** Le poids d'un mois : en déficit si la réserve (ou un renfort) doit payer au moins 5 % de ses rentrées (et 100 €), net de ce qu'on y met. */
 function monthWeight(MP){
   const T = moisTotals(MP, 'tout'), zero = MP.MI.key === 'serre', fromRes = sum(MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)), t => t.a), nets = sum(MP.transfers.filter(t => t.from.ext), t => t.a);
   const bills = zero ? 0 : sum(MP.bills, b => b.a), inc = sum(MP.accounts, a => a.c.inc), toRes = sum(MP.transfers.filter(t => t.to.key === RES.key), t => t.a);
@@ -2067,11 +2076,11 @@ function yearStrategy(){
   const peakB = Math.max(MI.st.sav, ...R.map(r => r.B)), kept = keepable().filter(l => keepsInSerre(l));
   const mlist = A => A.map(r => MONTHS_L[r.month]).join(', ').replace(/, ([^,]*)$/, ' et $1');
   const why = MI.key === 'serre'
-    ? `On passe l'année sans découvert : on paie ce qui tombe, envies et épargne sont en pause${kept.length ? ` sauf ${kept.length} ligne${kept.length > 1 ? 's' : ''} gardée${kept.length > 1 ? 's' : ''}` : ''}, et on alimente la réserve dès maintenant pour les mois lourds.`
+    ? `On passe l'année sans découvert : on paie ce qui tombe, envies et épargne sont en pause${kept.length ? ` sauf ${kept.length} ligne${kept.length > 1 ? 's' : ''} gardée${kept.length > 1 ? 's' : ''}` : ''}, et on alimente la réserve dès maintenant pour les mois en déficit.`
     : MI.key === 'respire' ? "Chaque facture à date est provisionnée tous les mois, la réserve paie les grosses factures, et la marge peut travailler pour vous (épargne-pension, projets, placement)."
     : "Chaque facture à date est provisionnée tous les mois et la réserve la paie le jour venu : le reste est à peu près le même chaque mois.";
   const steps = [
-    hard.length ? `<li><b>Mois lourds</b>, où la réserve${hard.some(r => r.nets > 0.5) ? ' et les renforts paient' : ' paie'} une partie des dépenses : ${hard.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`).join(', ').replace(/, ([^,]*)$/, ' et $1')}. On les prépare les mois d'avant.</li>` : '<li><b>Pas de mois lourd</b> : chaque mois paie ses dépenses.</li>',
+    hard.length ? `<li><b>Mois en déficit</b>, où la réserve${hard.some(r => r.nets > 0.5) ? ' et les renforts paient' : ' paie'} une partie des dépenses : ${hard.map(r => `${MONTHS_L[r.month]} (${eur(r.taken, 0)})`).join(', ').replace(/, ([^,]*)$/, ' et $1')}. On les prépare les mois d'avant.</li>` : '<li><b>Pas de mois en déficit</b> : chaque mois paie ses dépenses.</li>',
     peakB > 0.5 ? `<li><b>Réserve</b> : elle monte jusqu'à ${eur(peakB, 0)} avant d'être utilisée, puis se reconstitue dans l'année.</li>` : '',
     manque.length ? `<li class="bad"><b>Ça ne passe pas</b> en ${mlist(manque)} : il manque ${eur(-sum(manque, r => r.rest), 0)} au total. Voir Mon mois pour quoi ne plus garder.</li>` : '',
     `<li><b>Reste à dépenser</b> : ${eur(restY, 0)} sur l'année, soit ${eur(restY / 12, 0)} par mois en moyenne${multi ? ', partagé selon la règle du commun' : ''}.</li>`,
@@ -2082,7 +2091,7 @@ function yearStrategy(){
   const mo = p => `${MONTHS_L[p.month]}${p.year !== MI.path[0].year ? ' ' + p.year : ''}`;
   const pathTxt = segs.length === 1 ? `${MODES[segs[0].key].label} toute l'année` : segs.map((g, i) => `${i ? 'puis ' : ''}${MODES[g.key].label} ${i === 0 ? `jusqu'en ${mo(g.to)}` : i === segs.length - 1 ? `dès ${mo(g.from)}` : `de ${mo(g.from)} à ${mo(g.to)}`}`).join(', ');
   const MD = [
-    ['serre', 'Sur 12 mois, en gardant tout, on dépense plus qu\'on ne gagne, ou un mois manquerait d\'argent même avec la réserve.', 'On paie ce qui tombe : les factures à date en entier le mois où elles tombent. Envies et épargne en pause, sauf ce qu\'on garde (l\'épargne-pension d\'office). La réserve prépare seulement les mois lourds ; les renforts aident si elle ne suffit pas.'],
+    ['serre', 'Sur 12 mois, en gardant tout, on dépense plus qu\'on ne gagne, ou un mois manquerait d\'argent même avec la réserve.', 'On paie ce qui tombe : les factures à date en entier le mois où elles tombent. Envies et épargne en pause, sauf ce qu\'on garde (l\'épargne-pension d\'office). La réserve prépare seulement les mois en déficit ; les renforts aident si elle ne suffit pas.'],
     ['equilibre', 'En gardant tout, chaque mois passe grâce à la réserve, et l\'année est positive.', 'Tout est gardé. Chaque facture à date a sa part mensuelle envoyée dans la réserve, qui la paie le jour venu. Le reste est à peu près le même chaque mois.'],
     ['respire', 'Comme Équilibré, avec un reste moyen d\'au moins 10 % des revenus et 3 mois de charges fixes dans la réserve.', 'Comme Équilibré, et la marge peut travailler : épargne-pension, projets, apport pour un bien, placement à long terme.']];
   return `<section class="card y-strat">
@@ -2107,7 +2116,7 @@ function yearMonths(){
   const card = r => { const T = r.T, on = open.o === r.o ? open.k : null;
     const tiles = [['inc', 'Rentrées', T.inc], ['pay', 'À payer', T.pay], ['side', 'Réserve', T.side], ['rest', T.rest < -0.5 ? 'Manque' : 'Reste', T.rest]];
     return `<section class="card y-card${r.heavy ? ' hard' : r.short ? ' short' : ''}">
-      <div class="y-ch"><span class="y-mo"><b>${MONTHS_L[r.month]}</b><small>${r.year}${r.heavy ? ' · mois lourd' : ''}</small></span><button class="link small" data-act="goto-plan" data-off="${r.o}">Ouvrir ›</button></div>
+      <div class="y-ch"><span class="y-mo"><b>${MONTHS_L[r.month]}</b><small>${r.year}${r.heavy ? ' · mois en déficit' : ''}</small></span><button class="link small" data-act="goto-plan" data-off="${r.o}">Ouvrir ›</button></div>
       ${(() => { const P = r.moves.filter(x => x.a < -0.5), G = r.moves.filter(x => x.a > 0.5), f = A => A.map(x => `${x.t} ${eur(Math.abs(x.a), 0)}`).join(', ');
         return P.length || G.length ? `<div class="y-mv">${P.length ? `<span class="y-take">Pris : ${f(P)}</span>` : ''}${G.length ? `<span class="y-give">Remis : ${f(G)}</span>` : ''}</div>` : ''; })()}
       <div class="y-tiles">${tiles.map(([k, l, v]) => `<button class="m-tile press t-${k}${on === k ? ' on' : ''}${k === 'rest' && v < -0.5 ? ' neg' : ''}" data-act="ytile" data-off="${r.o}" data-k="${k}" aria-expanded="${on === k}"><span class="m-tl"><i></i>${l}</span><b class="num">${v < -0.5 ? '−' : ''}${eur(Math.abs(v), 0)}</b></button>`).join('')}</div>
@@ -2125,7 +2134,7 @@ function viewTimeline(){
   const incs = [...m.incItems].sort(byDate);
   const peaks = tl.filter(x=>x.out > (avg + 0.5)).length;
   const diff = m.out - avg, solde = m.inc - m.out;
-  const YR = yearRows(), rowOf = x => YR.find(r => r.month === x.start.getMonth() && r.year === x.start.getFullYear());   // mêmes mois lourds que la stratégie
+  const YR = yearRows(), rowOf = x => YR.find(r => r.month === x.start.getMonth() && r.year === x.start.getFullYear());   // mêmes mois en déficit que la stratégie
   const row = (i, sign) => `<button class="row press${i.date ? ' row-pay' : ''}" data-edit="${esc(i.l.id)}">${i.date ? `<span class="date-chip"><b>${i.date.getDate()}</b><span>${MONTHS[i.date.getMonth()].replace('.','')}</span></span>` : tile(i.l.cat)}
     <span style="min-width:0"><div class="t">${esc(i.l.label)}${partName(i.part)}${proLabel(i.l)}</div><div class="s">${i.date ? `${CATS[i.l.cat]?.label||'Divers'} · ${i.l.freq==='multi' ? 'mensuel' : FREQ[i.l.freq].label.toLowerCase()}` : `${freqText(i.l)} · réparti sur l'année`}</div></span>
     <span class="v num" style="${sign==='+'?'color:var(--green)':''}">${approx(i.l)}${sign}${eur(i.amt)}</span></button>`;
@@ -2136,12 +2145,12 @@ function viewTimeline(){
   ${yearStrategy()}
   <div class="grid">
     <section class="card">
-      <div class="card-h"><h2>Rentrées et sorties, avant la réserve</h2><span class="legend"><span><i class="dot" style="background:var(--accent)"></i>Rentrées</span><span><i class="dot" style="background:var(--green)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois lourd</span>${YR.some(r => r.short) ? '<span><i class="dot" style="background:var(--red)"></i>Ça ne passe pas</span>' : ''}</span></div>
+      <div class="card-h"><h2>Rentrées et sorties, avant la réserve</h2><span class="legend"><span><i class="dot" style="background:var(--accent)"></i>Rentrées</span><span><i class="dot" style="background:var(--green)"></i>Sorties</span><span><i class="dot" style="background:var(--orange)"></i>Mois en déficit</span>${YR.some(r => r.short) ? '<span><i class="dot" style="background:var(--red)"></i>Ça ne passe pas</span>' : ''}</span></div>
       <div class="bars-wrap"><div class="bars">
         ${tl.map((x,i)=>`<button class="bar${rowOf(x)?.heavy ? ' peak' : rowOf(x)?.short ? ' neg' : ''}" data-month="${i}" aria-pressed="${i===sel}" aria-label="${MONTHS_L[x.start.getMonth()]} : rentrées ${eur(x.inc,0)}, sorties ${eur(x.out,0)}">
           <span class="pair"><i class="inc" style="height:${Math.max(3, x.inc/max*165)}px"></i><i style="height:${Math.max(3, x.out/max*165)}px"></i></span><span>${MSHORT[x.start.getMonth()]}</span></button>`).join('')}
       </div></div>
-      <p class="muted small" style="margin:0"><b style="color:var(--orange)">Mois lourds</b> : la réserve du mois précédent et les renforts (d'abord la carte de crédit, remboursée le mois suivant, puis l'épargne perso de chacun, remboursée par le foyer dès que possible) paient une partie des dépenses pour s'en sortir.</p>
+      <p class="muted small" style="margin:0"><b style="color:var(--orange)">Mois en déficit</b> : les dépenses du mois dépassent ses rentrées. La réserve préparée les mois d'avant et, si besoin, les renforts (d'abord la carte de crédit, remboursée le mois suivant, puis l'épargne perso de chacun, remboursée par le foyer dès que possible) paient la différence.</p>
     </section>
     ${yearMonths()}
   </div>
@@ -2476,7 +2485,7 @@ function forecast(){
     if(l.freq === 'multi'){ multiOccurrences(l, start, stop).forEach(o => add(o.date, o.amt, partIdx(l, o.part))); return; }
     const occ = occurrences(l, start, stop);
     if(occ === null){ if(!isActive(l)) return; const per = yearlyRaw(l) / 365 * f * sg; for(let i = 1; i <= n; i++) delta[i] += per; return; }
-    occ.forEach(d => add(d, +l.amount || 0, -1));
+    occ.forEach(d => add(d, occAmt(l, d), -1));
   });
   // Virements vers le compte commun (pot commun) : rentrée pour le compte commun, sortie pour le compte de chacun.
   const pc = potCommun(), w = whoNow(); let transfer = null;
@@ -2563,13 +2572,13 @@ function planColumns(off = 0){
     act.forEach(l => {
       const f = c.f(l) * pauseF(l, per.start); if(!(f > 0)) return;
       const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const wk = weeklyDates(l, ms, me); if(l.freq === 'weekly' && validDate(l.due)) return (wk ? wk.length : 0) * (+l.amount || 0);   // chaque semaine le même montant : 4 ou 5 fois selon le mois
-      const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
+      const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : sum(occ, d => occAmt(l, d)); };
       if(l.kind === 'income'){
         if(endIncome(l)){ const occ = occurrences(l, addMonths(ms, -1), addMonths(me, -1)) || []; const a = occ.length * (+l.amount || 0) * f; if(a) r.inc.push({ l, a, d: occ[0], prev: true }); return; }   // salaire de fin du mois précédent
         const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
       if(l.cat === 'epargne'){ const a = (isProvision(l) && l.freq !== 'once' ? yearlyRaw(l) / 12 : inP()) * f; if(a) r.save.push({ l, a }); return; }   // un versement unique compte en entier le mois de sa date
       if(!isProvision(l)){ const a = inP() * f; if(a) r.cur.push({ l, a }); return; }
-      const dates = occurrences(l, ms, me) || [], amount = (+l.amount || 0) * f, rythme = yearlyRaw(l) / 12 * f;
+      const dates = occurrences(l, ms, me) || [], rythme = yearlyRaw(l) / 12 * f;
       r.prov.push({ l, a: rythme, f });
       // Réserve disponible pour les factures de la période : ce qui est déjà de côté (+ la mise de côté du mois si pas encore faite).
       // Pour un mois à venir : on suppose les mises de côté des mois intermédiaires faites, et leurs factures payées par la réserve.
@@ -2577,11 +2586,11 @@ function planColumns(off = 0){
       for(let k = 0; k < off; k++){
         const pk = budgetPeriod(k), doneK = k === 0 && depDone(pk, c);
         if(!doneK) saved += rythme;
-        (occurrences(l, pk.start, pk.end) || []).forEach(d => { if(!paidOf(l, d, -1)) saved -= Math.min(saved, amount); });
+        (occurrences(l, pk.start, pk.end) || []).forEach(d => { if(!paidOf(l, d, -1)) saved -= Math.min(saved, occAmt(l, d) * f); });
       }
       saved += off > 0 ? rythme : (done ? 0 : rythme);
       const flex = isFlex(l);
-      dates.forEach(d => { if(paidOf(l, d, -1)){ r.bills.push({ l, a: amount, d, fromRes: amount, paid: true, flex }); return; }
+      dates.forEach(d => { const amount = occAmt(l, d) * f; if(paidOf(l, d, -1)){ r.bills.push({ l, a: amount, d, fromRes: amount, paid: true, flex }); return; }
         const fromRes = Math.min(amount, saved), miss = amount - fromRes; saved -= fromRes;
         r.bills.push({ l, a: amount, d, fromRes, flex });
         // Souple : on ne dépense que ce qu'il y a dans l'enveloppe. Obligatoire : le manque est un retard de provision, affiché à part.
@@ -2787,8 +2796,8 @@ function askAnswers(){
     'L\'<b>épargne</b>, elle, est pour vous et doit grossir. Les deux sont souvent sur le même compte : indiquez juste le total dans <b>Ma réserve</b>, Jet fait la part entre <b>réservé</b> et <b>libre</b>.',
     'En Équilibré, la réserve reçoit les provisions et paie les factures à date. En Serré, elle prépare seulement les mois durs.'] });
   if(free && free.free < 0.5) Q.push({ id:'free', q:"Pourquoi je n'ai rien de libre ?", pose:'reflechit', a:[
-    'Ce qui reste ce mois-ci est <b>gardé pour les mois plus lourds</b> qui arrivent.',
-    myWarn ? `Même ainsi, il manquera <b>${eur(myWarn.a, 0)}</b> en ${MONTHS_L[myWarn.month]}.` : 'Dès que les mois lourds sont couverts, le libre réapparaît.',
+    'Ce qui reste ce mois-ci est <b>gardé pour les mois en déficit</b> qui arrivent.',
+    myWarn ? `Même ainsi, il manquera <b>${eur(myWarn.a, 0)}</b> en ${MONTHS_L[myWarn.month]}.` : 'Dès que les mois en déficit sont couverts, le libre réapparaît.',
     MI.key === 'serre' ? 'Tu peux déclarer une épargne dans <b>Point de départ</b> : elle couvre les mois durs et libère du reste.' : ''].filter(Boolean) });
   Q.push({ id:'level', q:`Que veut dire « ${MI.mode.label} » ?`, pose: MI.key === 'respire' ? 'bravo' : 'reflechit', a:[
     { serre:"Même en lissant toute l'année, un mois manquerait d'argent. Alors on paie ce qui tombe, on prépare seulement les 12 prochains mois, et les envies et l'épargne passent à zéro (sauf celles que vous gardez).",
@@ -2876,8 +2885,8 @@ const engineKey = () => [today0().toDateString(), TODAY_AT || '', JSON.stringify
   state.lines.map(l => `${l.id}:${l.amount}:${l.freq}:${l.due}:${l.end}:${l.keep}:${l.flex}:${l.who}:${l.pro}:${l.cat}:${l.payer}:${l.kind}:${JSON.stringify(l.parts || '')}:${l.updatedAt || ''}`).join()].join('|');
 let modeCache = { k:'', v:null }, serreCache = { k:'', v:null }, seqStore = { base:'', map:{} };
 /** Un mois, par compte : ce qui rentre et ce qui sort pour de bon. zero = mode Serré (envies et épargne non gardées à zéro). */
-/** Un mois est « lourd » quand la réserve (ou un filet) doit payer au moins 5 % de ses rentrées, et au moins 100 €. */
-const heavyMin = inc => Math.max(100, 0.05 * inc);
+/** Un mois est « en déficit » quand ses dépenses dépassent ses rentrées : la réserve (ou un renfort) paie la différence. */
+const heavyMin = inc => 0.5;   // mois en déficit : dès que les dépenses dépassent les rentrées, sans seuil
 function cashCols(P, zero){
   return P.cols.map(c => {
     const ok = l => !zero || keepsInSerre(l);
@@ -2908,7 +2917,7 @@ function engineSeq(zero, N, nets = true){
   // Dette : remboursée d'abord ; ce qui ne passe pas ce mois-ci, le mois suivant.
   const debtShare = u => st.who && multi ? (st.who === u ? 1 : 0) : (multi ? pct[u] : 1);
   const debtNow = Math.min(st.debt, Math.max(0, rh[0])); rh[0] -= debtNow; if(rh.length > 1) rh[1] -= st.debt - debtNow;
-  // L'argent déjà de côté sert de pont pour passer un mois lourd, mais il doit être reconstitué dans les 12 mois :
+  // L'argent déjà de côté sert de pont pour passer un mois en déficit, mais il doit être reconstitué dans les 12 mois :
   // il n'est jamais dépensé pour vivre. Le reste = ce que le budget permet vraiment, réparti sur 12 mois.
   const sav0 = st.sav; let B = sav0; const hs = [];
   // Filets de sécurité pour un mois qui ne passe pas : 1) la carte de crédit, seulement ce que le mois suivant peut rembourser ;
@@ -3220,7 +3229,7 @@ function openSD(){
   const days = st.at ? Math.floor((Date.now() - st.at) / 864e5) : null;
   jetPanelRaw(`<h2 class="jet-title">Ma réserve</h2>
     <p class="jet-text">L'argent de la réserve commune aujourd'hui. Mettez-le à jour de temps en temps : Jet recale le plan.</p>
-    ${st.sav ? `<div class="sv-split"><div><span>Réservé</span><b class="num">${eur(SI.reserved, 0)}</b><small>pour passer les mois lourds, reconstitué dans l'année</small></div><div><span>Libre</span><b class="num">${eur(SI.free, 0)}</b><small>vraiment à vous</small></div></div>` : ''}
+    ${st.sav ? `<div class="sv-split"><div><span>Réservé</span><b class="num">${eur(SI.reserved, 0)}</b><small>pour passer les mois en déficit, reconstitué dans l'année</small></div><div><span>Libre</span><b class="num">${eur(SI.free, 0)}</b><small>vraiment à vous</small></div></div>` : ''}
     ${SI.proj.length ? savingsChart(SI) : ''}
     <div class="sd-f"><label>Réserve aujourd'hui<small>Comptes épargne, prime ou somme reçue d'un coup${days != null ? ` · dernière mise à jour il y a ${days} jour${days > 1 ? 's' : ''}` : ''}</small><input class="inp" id="st-sav" inputmode="decimal" placeholder="0 €" value="${st.sav ? Math.round(st.sav) : ''}"></label>
     <label>Dettes à rembourser<small>Découvert, carte de crédit pas encore prélevée</small><input class="inp" id="st-debt" inputmode="decimal" placeholder="0 €" value="${st.debt ? Math.round(st.debt) : ''}"></label>
@@ -3413,8 +3422,8 @@ function actionPlan(MP){
     else if(t.from.key === RES.key) out.push({ who: 'res', d, t: `Reprendre de la réserve vers ${to(t.to)}`, s: why, a, k: 'res' });
     else out.push({ who: owner(t.from), d, t: `Virer${from(t.from)} vers ${multi && t.to.uid && t.to.uid === t.from.uid ? (t.to.pro ? 'ton compte pro' : 'ton compte privé') : to(t.to)}${part}`, s: why, a, k: isExt(t.to) ? 'res' : 'tr' }); });
   MP.accounts.forEach(a => {
-    (zero ? a.bills : []).forEach(b => out.push({ who: owner(a.c), d: b.d, t: `Payer ${b.l.label}${a.c.pro ? ' (compte pro)' : ''}`, s: b.flex ? 'envie gardée' : '', a: b.a, k: 'bill' }));
-    (zero ? [] : a.billsRes || []).forEach(b => out.push({ who: 'res', d: b.d, t: `Payer ${b.l.label}`, s: b.flex ? 'envie' : '', a: b.a, k: 'bill' }));
+    (zero ? a.bills : []).forEach(b => out.push({ who: owner(a.c), d: b.d, t: `Payer ${b.l.label}${b.d && b.d._part && b.d._part.label ? ` (${b.d._part.label})` : ''}${a.c.pro ? ' (compte pro)' : ''}`, s: b.flex ? 'envie gardée' : '', a: b.a, k: 'bill' }));
+    (zero ? [] : a.billsRes || []).forEach(b => out.push({ who: 'res', d: b.d, t: `Payer ${b.l.label}${b.d && b.d._part && b.d._part.label ? ` (${b.d._part.label})` : ''}`, s: b.flex ? 'envie' : '', a: b.a, k: 'bill' }));
     if(a.cardDue > 0.5) out.push({ who: owner(a.c), d: D0, t: 'Prélèvement de la carte de crédit', s: 'dépenses du mois dernier, automatique', a: a.cardDue, k: 'bill' });
     // les charges habituelles du mois (domiciliations, ordres permanents, courses…) : rappelées à part
     const dOf = l => { const o = validDate(l.due) ? occurrences(l, MP.P.per.start, MP.P.per.end) : null; return o && o.length ? o[0] : null; };
@@ -3476,7 +3485,7 @@ function viewMois(){
       <button class="m-pill ${MI.key} press" data-act="mode-info" aria-label="Mode ${MI.mode.label} : voir l'explication"><i></i>${MI.mode.label}<span>${goalShort}</span>${ic('chev', 2.4)}</button>
       <button class="mini press" data-act="plan-off" data-d="1" ${off >= 11 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
     ${(() => { const W = monthWeight(MP); return W.short ? `<div class="m-weight short"><b>Ça ne passe pas</b><span>Il manque ${eur(-W.rest, 0)} ce mois-ci, même avec la réserve${W.nets > 0.5 ? ' et les renforts' : ''}.</span></div>`
-      : W.heavy ? `<div class="m-weight"><b>Mois lourd</b><span>La réserve${W.nets > 0.5 ? ' et les renforts paient' : ' paie'} ${eur(W.taken, 0)} des dépenses ce mois-ci. Elle a été préparée les mois d'avant.</span></div>` : ''; })()}
+      : W.heavy ? `<div class="m-weight"><b>Mois en déficit</b><span>Les dépenses dépassent les rentrées : la réserve${W.nets > 0.5 ? ' et les renforts paient' : ' paie'} ${eur(W.taken, 0)} ce mois-ci. Elle a été préparée les mois d'avant.</span></div>` : ''; })()}
     <section class="card m-sum"><div class="m-sec-h"><h2>Budget prévu</h2></div>
       ${multi || MP.accounts.length > 1 ? `<div class="m-chips">${chips.map(([k, l]) => `<button class="m-chip press" data-act="mscope" data-k="${esc(k)}" aria-pressed="${scope === k}">${esc(l)}</button>`).join('')}</div>` : ''}
       <div class="m-bar"><i style="width:${pct(T.pay)}%" class="p"></i><i style="width:${pct(T.side)}%" class="s"></i><i style="width:${pct(Math.max(0, T.rest))}%" class="r"></i></div>
@@ -3691,7 +3700,7 @@ function periodFlows(start, end){
     if(l.freq === 'multi'){ multiOccurrences(l, start, end).forEach(o => items.push({ l, d:o.date, amt:o.amt * f, raw:o.amt, pi: partIdx(l, o.part) })); return; }
     const occ = occurrences(l, start, end);
     if(occ === null){ if(!isActive(l)) return; const months = (end - start) / (30.44 * 86400000); items.push({ l, d:null, amt: yearlyRaw(l) / 12 * months * f }); return; }
-    occ.forEach(d => items.push({ l, d, amt:(+l.amount || 0) * f, raw:+l.amount || 0, pi:-1 }));
+    occ.forEach(d => items.push({ l, d, amt: occAmt(l, d) * f, raw: occAmt(l, d), pi:-1 }));
   });
   const out = sum(items.filter(i => i.l.kind === 'expense'), i => i.amt), inc = sum(items.filter(i => i.l.kind === 'income'), i => i.amt);
   const save = sum(items.filter(i => i.l.kind === 'expense' && i.l.cat === 'epargne'), i => i.amt);
@@ -4343,7 +4352,7 @@ let sheet = null;
 function openSheet(line, kind){
   const editing = !!line;
   const fmtA = v => (isFinite(+v) && +v > 0) ? nf2.format(+v).replace(/\u202f|\u00a0/g,' ').replace(/,00$/,'') : '';
-  sheet = editing ? {...line, amountStr: fmtA(line.amount), parts: (line.parts||[]).map(p => ({ day: String(p.day), amount: fmtA(p.amount), label: p.label||'', end: p.end || (line.freq==='multi' ? line.end||'' : '') })), catTouched:true, confirm:false}
+  sheet = editing ? {...line, amountStr: fmtA(line.amount), parts: (line.parts||[]).map(p => ({ day: String(p.day), month: String(p.month || ''), amount: fmtA(p.amount), label: p.label||'', end: p.end || (line.freq==='multi' ? line.end||'' : '') })), catTouched:true, confirm:false}
     : {id: uid(), kind: kind || (state.route==='budget'?state.budgetKind:'expense'), label:'', amountStr:'', freq:'monthly', parts:[], variable:false, cat:'', catTouched:false, due:'', saved:0, pro: state.scope==='pro' && hasPro() ? 100 : 0, who: ['all','common'].includes(whoNow()) ? '' : whoNow(), confirm:false, isNew:true};
   sheet.who = whoOf(sheet);
   sheet.pro = Math.round(+sheet.pro || 0);
@@ -4363,7 +4372,7 @@ function closeSheet(){
   setTimeout(()=>{ if(!el.classList.contains('on')){ el.hidden = true; $('#scrim').hidden = true; el.innerHTML=''; } }, 420);
   sheet = null; catSheet = null; tplSheet = null;
 }
-const FREQ_WORDS = { weekly:'Chaque semaine', monthly:'Chaque mois', bimonthly:'Tous les 2 mois', quarterly:'Tous les 3 mois', semiannual:'Tous les 6 mois', annual:'Chaque année', once:'Une seule fois', multi:'Plusieurs fois par mois' };
+const FREQ_WORDS = { dates:'Plusieurs dates par an', weekly:'Chaque semaine', monthly:'Chaque mois', bimonthly:'Tous les 2 mois', quarterly:'Tous les 3 mois', semiannual:'Tous les 6 mois', annual:'Chaque année', once:'Une seule fois', multi:'Plusieurs fois par mois' };
 function sheetHTML(editing){
   const s = sheet, advOpen = s.nature && s.nature !== 'private';
   return `<div class="sheet-h" id="sheet-drag"><div class="grab"></div>
@@ -4374,7 +4383,7 @@ function sheetHTML(editing){
     <div><div class="amount"><input id="f-amount" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(s.amountStr)}" aria-label="Montant"><span>€</span></div>
       <div class="conv" id="f-conv"></div></div>
     <div class="field"><div class="frow"><input type="text" id="f-label" placeholder="Nom (ex. Assurance auto)" value="${esc(s.label)}" autocomplete="off" aria-label="Nom" maxlength="60"></div></div>
-    <div><span class="flabel">Quand ?</span><div class="chips" id="f-freq">${['monthly','weekly','bimonthly','quarterly','semiannual','annual','once','multi'].map(k=>`<button class="chip press" data-freq="${k}" aria-pressed="${s.freq===k}">${FREQ_WORDS[k]}</button>`).join('')}</div></div>
+    <div><span class="flabel">Quand ?</span><div class="chips" id="f-freq">${['monthly','weekly','bimonthly','quarterly','semiannual','annual','once','multi','dates'].map(k=>`<button class="chip press" data-freq="${k}" aria-pressed="${s.freq===k}">${FREQ_WORDS[k]}</button>`).join('')}</div></div>
     <div id="f-parts"></div>
     <div class="field" id="f-dates"></div>
     ${hasPeople() ? `<div><span class="flabel">Pour qui</span><div class="chips" id="f-who"></div></div>` : ''}
@@ -4443,8 +4452,27 @@ function sheetCats(){
   else if(!s.natureTouched && s.nature==='pro' && !CATS[s.cat]?.pro && s.pro===100 && !(state.scope==='pro' && hasPro())) setNature('private', false);
 }
 const partsTotal = () => sum((sheet.parts || []).filter(p => partActive(p)), p => { const v = parseAmount(p.amount); return isFinite(v) && v > 0 ? v : 0; });
+/** Fiche : liste des dates de l'année (anniversaires…), chacune avec son nom et son montant. */
+function sheetDatesList(){
+  const s = sheet, box = $('#f-parts');
+  if(!s.parts.length) s.parts = [{ day:'', month:'', amount:'', label:'', end:'' }];
+  const days = d => `<option value="">Jour</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${String(i+1)===String(d)?'selected':''}>${i+1}</option>`).join('')}`;
+  const months = m => `<option value="">Mois</option>${MONTHS_L.map((n,i)=>`<option value="${i+1}" ${String(i+1)===String(m)?'selected':''}>${n}</option>`).join('')}`;
+  box.innerHTML = `<span class="flabel">Dates de l'année</span><div class="field parts">
+    ${s.parts.map((p,i)=>`<div class="prow prow-d">
+      <select data-pi="${i}" data-pf="day" aria-label="Jour ${i+1}">${days(p.day)}</select>
+      <select data-pi="${i}" data-pf="month" aria-label="Mois ${i+1}">${months(p.month)}</select>
+      <input data-pi="${i}" data-pf="amount" inputmode="decimal" placeholder="€" value="${esc(p.amount)}" aria-label="Montant ${i+1}">
+      ${s.parts.length > 1 ? `<button class="prm press" data-prm="${i}" aria-label="Retirer cette date">${ic('close',2.4)}</button>` : '<span></span>'}
+      <div class="prow2"><input class="plabel" data-pi="${i}" data-pf="label" maxlength="30" placeholder="Pour qui / quoi (ex. Hugo)" value="${esc(p.label)}"></div>
+    </div>`).join('')}
+    <div class="parts-foot">${s.parts.length < 40 ? '<button class="textbtn press" data-act="part-add" style="padding:6px 0">+ Ajouter une date</button>' : '<span></span>'}<span class="num">Total par an <b>${eur(partsTotal())}</b></span></div></div>
+    <p class="hint" style="margin:6px 0 0">Chaque date revient tous les ans avec son montant. Le budget de chaque mois compte le vrai montant de ses dates.</p>`;
+  syncPartsTotal();
+}
 function sheetParts(){
   const s = sheet, box = $('#f-parts'), a = $('#f-amount');
+  if(s.freq === 'dates') return sheetDatesList();
   if(s.freq !== 'multi'){ box.innerHTML = ''; if(a){ a.readOnly = false; a.title = ''; } return; }
   if(!s.parts.length){ const v = parseAmount(s.amountStr); s.parts = [{ day:'', amount: isFinite(v) && v>0 ? s.amountStr : '', label:'', end:'' }, { day:'', amount:'', label:'', end:'' }]; }
   const days = d => `<option value="">Jour</option>${Array.from({length:31},(_,i)=>`<option value="${i+1}" ${String(i+1)===String(d)?'selected':''}>le ${i+1}</option>`).join('')}`;
@@ -4461,17 +4489,17 @@ function sheetParts(){
   syncPartsTotal();
 }
 function syncPartsTotal(){
-  const a = $('#f-amount'); if(!a || sheet.freq !== 'multi') return;
+  const a = $('#f-amount'); if(!a || (sheet.freq !== 'multi' && sheet.freq !== 'dates')) return;
   const t = partsTotal(); sheet.amountStr = t ? nf2.format(t).replace(/ | /g,' ').replace(/,00$/,'') : '';
-  a.value = sheet.amountStr; a.readOnly = true; a.title = 'Somme des prélèvements'; a.style.width = Math.max(2, (a.value||'0').length+.6)+'ch';
+  a.value = sheet.amountStr; a.readOnly = true; a.title = sheet.freq === 'dates' ? 'Total de l\'année' : 'Somme des prélèvements'; a.style.width = Math.max(2, (a.value||'0').length+.6)+'ch';
   const foot = document.querySelector('.parts-foot b'); if(foot) foot.textContent = eur(t);
   sheetConv();
 }
 function sheetDates(){
   const s = sheet; const prov = s.kind==='expense' && (s.freq==='once' || (FREQ[s.freq].months||0)>=2);
   const lab = s.freq==='once' ? 'Date prévue' : s.freq==='weekly' ? 'Premier paiement' : 'Prochaine échéance';
-  $('#f-dates').innerHTML = `${s.freq==='multi' ? '' : `<div class="frow"><span>${lab}</span><input type="date" id="f-due" value="${esc(s.due||'')}"></div>`}
-    ${s.freq!=='once' && s.freq!=='multi' ? `<div class="frow"><span>Fin des paiements</span><input type="date" id="f-end" value="${esc(s.end||'')}" aria-describedby="f-end-info"></div>` : ''}
+  $('#f-dates').innerHTML = `${s.freq==='multi' || s.freq==='dates' ? '' : `<div class="frow"><span>${lab}</span><input type="date" id="f-due" value="${esc(s.due||'')}"></div>`}
+    ${s.freq!=='once' && s.freq!=='multi' && s.freq!=='dates' ? `<div class="frow"><span>Fin des paiements</span><input type="date" id="f-end" value="${esc(s.end||'')}" aria-describedby="f-end-info"></div>` : ''}
 `;
   const hint = $('#f-hint'); if(hint) hint.remove();
   const ei = $('#f-end-info'); if(ei) ei.remove();
@@ -4485,7 +4513,7 @@ function sheetDates(){
 function sheetEndInfo(){
   const el = $('#f-end-info'); if(!el || !sheet) return;
   const s = sheet, v = parseAmount(s.amountStr);
-  if(s.freq==='once'){ el.textContent = ''; return; }
+  if(s.freq==='once' || s.freq==='dates'){ el.textContent = ''; return; }
   if(s.freq==='multi'){
     const ps = (s.parts||[]).map(p => ({ day:+p.day, amount:parseAmount(p.amount), label:p.label, end:p.end })).filter(p => validDate(p.end));
     if(!ps.length){ el.textContent = "Fin : facultative, par prélèvement. Utile si tes crédits ne se terminent pas en même temps."; return; }
@@ -4520,7 +4548,7 @@ function bindSheet(){
   sheetCats(); sheetNature(); sheetWho(); sheetDates(); sheetParts(); sheetConv(); sheetFlex();
   $('#f-var').addEventListener('change', e => { sheet.variable = e.target.checked; });
   const box = $('#f-parts');
-  const onPart = e => { const t = e.target; if(!t.dataset || t.dataset.pi == null) return; sheet.parts[+t.dataset.pi][t.dataset.pf] = t.value;
+  const onPart = e => { const t = e.target; if(!sheet || !t.dataset || t.dataset.pi == null || !sheet.parts[+t.dataset.pi]) return; sheet.parts[+t.dataset.pi][t.dataset.pf] = t.value;
     if(t.dataset.pf === 'end'){
       // Mise à jour sur place : redessiner la liste ferait perdre la saisie de l'année.
       const p = sheet.parts[+t.dataset.pi], note = document.querySelector(`[data-ended="${t.dataset.pi}"]`);
@@ -4544,6 +4572,11 @@ async function saveSheet(){
   if((s.due && s.freq!=='multi' && !validDate(s.due)) || (s.end && s.freq!=='once' && s.freq!=='multi' && !validDate(s.end))){ toast('Date incomplète : vérifie l\'année'); return; }
   if(s.end && s.due && s.end < s.due && s.freq!=='once' && s.freq!=='multi'){ toast('La fin des paiements doit être après la prochaine échéance'); return; }
   let parts = null;
+  if(s.freq==='dates'){
+    const bad = s.parts.findIndex(p => !(+p.day >= 1) || !(+p.month >= 1) || !(parseAmount(p.amount) > 0));
+    if(!s.parts.length || bad >= 0){ toast(bad >= 0 ? `Date ${bad+1} : choisis le jour, le mois et le montant` : 'Ajoute au moins une date'); return; }
+    parts = s.parts.map(p => { const o = { day:+p.day, month:+p.month, amount: Math.round(parseAmount(p.amount)*100)/100 }; if(p.label.trim()) o.label = p.label.trim().slice(0,30); return o; });
+  }
   if(s.freq==='multi'){
     const badEnd = s.parts.findIndex(p => p.end && !validDate(p.end));
     if(badEnd >= 0){ toast(`Prélèvement ${badEnd+1} : date de fin incomplète`); return; }
@@ -4552,7 +4585,7 @@ async function saveSheet(){
     parts = s.parts.map(p => { const o = { day:+p.day, amount: Math.round(parseAmount(p.amount)*100)/100 }; if(p.label.trim()) o.label = p.label.trim().slice(0,30); if(p.end) o.end = p.end; return o; });
   }
   const line = { id:s.id, kind:s.kind, label:s.label.trim(), amount: Math.round(amount*100)/100, freq:s.freq,
-    cat: s.cat || (s.kind==='income'?'autres':'divers'), due: s.freq==='multi' ? '' : (s.due||''), end: (s.freq==='once' || s.freq==='multi') ? '' : (s.end||''), saved: isProvision({kind:s.kind,freq:s.freq}) ? Math.max(0, +s.saved||0) : 0,
+    cat: s.cat || (s.kind==='income'?'autres':'divers'), due: s.freq==='multi' || s.freq==='dates' ? '' : (s.due||''), end: (s.freq==='once' || s.freq==='multi' || s.freq==='dates') ? '' : (s.end||''), saved: isProvision({kind:s.kind,freq:s.freq}) ? Math.max(0, +s.saved||0) : 0,
     pro: s.nature==='private' ? 0 : s.nature==='pro' ? 100 : Math.min(95, Math.max(5, Math.round(+s.pro||50))),
     variable: !!s.variable,
     payer: '',
@@ -4650,7 +4683,7 @@ document.addEventListener('click', async e => {
       if(used.length){ const to = catSheet.moveTo || catsOf(CATS[id].kind).find(x => x !== id); await Store.bulkSave(used.map(l => ({ ...l, cat: to }))); }
       Store.removeCat(id); catSheet.returnTo = null; leaveCatSheet(); toast(`« ${name} » supprimée${used.length ? `, ${used.length} ligne${used.length>1?'s':''} déplacée${used.length>1?'s':''}` : ''}`); return; }
     case 'cat-reset': { const id = catSheet.id; Store.removeCat(id); catSheet.returnTo = null; leaveCatSheet(); toast("Réglage d'origine rétabli"); return; }
-    case 'part-add': if(sheet){ sheet.parts.push({ day:'', amount:'', label:'', end:'' }); sheetParts(); const last = document.querySelectorAll('#f-parts select'); last[last.length-1]?.focus(); } return;
+    case 'part-add': if(sheet){ sheet.parts.push({ day:'', month:'', amount:'', label:'', end:'' }); sheetParts(); const last = document.querySelectorAll('#f-parts select'); last[last.length-1]?.focus(); } return;
     case 'photo-pick': $('#photo-input').click(); return;
     case 'photo-google': Store.saveProfile({ ...profileOf(state.user.uid), photo: Store.googlePhoto() }); toast('Photo Google utilisée'); return;
     case 'photo-remove': { const p0 = { ...profileOf(state.user.uid) }; delete p0.photo; Store.saveProfile(p0); toast('Photo retirée'); return; }

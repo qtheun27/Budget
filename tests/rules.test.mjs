@@ -168,7 +168,8 @@ test('plusieurs prélèvements par mois et montant variable', async () => {
   const parts = [{ day: 28, amount: 512.4, label: 'Crédit 1' }, { day: 28, amount: 233.1, label: 'Crédit 2' }, { day: 3, amount: 180 }, { day: 6, amount: 95.5 }];
   await assertSucceeds(setDoc(doc(db, 'households/h1/lines/m1'), { ...line, freq: 'multi', amount: 1021, parts, variable: false }));
   await assertSucceeds(setDoc(doc(db, 'households/h1/lines/m2'), { ...line, freq: 'multi', amount: 240, parts: parts.slice(0, 2), variable: true }));
-  await assertFails(setDoc(doc(db, 'households/h1/lines/m3'), { ...line, freq: 'multi', parts: Array(13).fill({ day: 1, amount: 1 }) }));
+  await assertFails(setDoc(doc(db, 'households/h1/lines/m3'), { ...line, freq: 'multi', parts: Array(41).fill({ day: 1, amount: 1 }) }));
+  await assertSucceeds(setDoc(doc(db, 'households/h1/lines/m5'), { ...line, freq: 'dates', parts: Array(30).fill({ day: 12, month: 3, amount: 60, label: 'Hugo' }) }));
   await assertFails(setDoc(doc(db, 'households/h1/lines/m4'), { ...line, variable: 'oui' }));
 });
 test('catégories du foyer : membres seulement, champs validés', async () => {

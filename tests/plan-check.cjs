@@ -66,6 +66,10 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
   run('épargne 1300', base, {sav:1300,debt:0});
   run('épargne 20000', base, {sav:20000,debt:0});
   run('dette 2000', base, {sav:0,debt:2000});
+  { const an={id:'anniv-t', kind:'expense', label:'Anniversaires (dates)', amount:150, freq:'dates', cat:'divers', flex:true, keep:true, parts:[{day:12,month:3,amount:60,label:'Hugo'},{day:4,month:6,amount:40},{day:20,month:10,amount:30},{day:2,month:1,amount:20}]};
+    const L=[...base, an]; run('anniversaires à dates', L, {sav:1500,debt:0});
+    state.lines=L; reset(); let tot=0; for(let o=0;o<12;o++){ const P=planColumns(o); tot+=sum(P.cols,c=>sum(c.r.bills.filter(x=>x.l.id===an.id),x=>x.a)); }
+    chk(Math.abs(tot-150)<0.01, `anniversaires à dates : ${tot} € sur 12 mois au lieu de 150 €`); state.lines=base; reset(); }
   { const M=people().length>=2?D.household.members:['all','all'], a=M[0], z=M[1];
     const low=base.map(l=>l.kind==='income'?{...l,amount:l.amount*0.8}:l);
     run('filets revenus −20 %', low, {sav:0,debt:0,ps:{[a]:3000,[z]:8000},cl:{[a]:1500,[z]:1500}});
