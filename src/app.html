@@ -429,6 +429,7 @@ button.row:hover{background:var(--fill2)}
 @media(max-width:420px){.ys-k4{grid-template-columns:1fr 1fr}}
 .ys-l{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.ys-l .bad{color:var(--red)}
 .ys-prop{display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);border-radius:14px;padding:12px}.ys-prop.off{background:var(--fill)}.ys-prop svg{width:20px;height:20px;flex:none;color:var(--green);margin-top:2px}.ys-prop.off svg{color:var(--fg2)}.ys-prop p{margin:4px 0 8px;font-size:14px;line-height:1.4}.ys-prop .btn{height:36px;padding:0 14px;font-size:14px}
+.m-weight{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border-radius:14px;background:var(--orange-soft);border:1.5px solid color-mix(in srgb,var(--orange) 40%,transparent);font-size:14px}.m-weight b{color:var(--orange);font-size:15px}.m-weight.short{background:var(--red-soft);border-color:rgba(224,64,63,.4)}.m-weight.short b{color:var(--red)}
 .m-sec-h h2{margin:0 0 8px;font-size:17px}.ap-p{display:flex;flex-direction:column;gap:2px;margin-top:10px}.ap-p+.ap-p{border-top:.5px solid var(--sep);padding-top:12px}.ap-ph{display:flex;align-items:center;gap:8px;margin-bottom:4px}.ap-ph b{font-size:16px}.ap-ph small{font-size:12.5px;color:var(--fg2)}.ap-cur{margin-top:4px;border-radius:12px;background:var(--fill);padding:2px 12px}.ap-cur>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;padding:9px 0}.ap-cur>summary::-webkit-details-marker{display:none}.ap-cur>summary>span{flex:1;display:flex;flex-direction:column;min-width:0}.ap-cur>summary small{font-size:12px;color:var(--fg2)}.ap-cur>summary svg{width:16px;height:16px;transform:rotate(90deg);color:var(--fg2)}.ap-cur[open]>summary svg{transform:rotate(-90deg)}
 .ap-cr{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:8px;padding:6px 0;border-top:.5px solid var(--sep);font-size:13.5px}.ap-cr span{color:var(--fg2)}.ap-cr b:first-of-type{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap-cr small{color:var(--fg2);font-weight:400}
 .ap-tot{margin-left:auto;font-size:13px;font-weight:650;color:var(--fg2);white-space:nowrap}.ap-l{display:flex;flex-direction:column}.ap-res .num{color:#0E7490}.ap-warn .num{color:var(--red)}
@@ -2015,6 +2016,14 @@ function yearSummary(){
     </ul>
     ${prop}</section>`;
 }
+/** Le poids d'un mois : lourd si la réserve (ou un renfort) doit payer au moins 5 % de ses rentrées (et 100 €), net de ce qu'on y met. */
+function monthWeight(MP){
+  const T = moisTotals(MP, 'tout'), zero = MP.MI.key === 'serre', fromRes = sum(MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)), t => t.a), nets = sum(MP.transfers.filter(t => t.from.ext), t => t.a);
+  const bills = zero ? 0 : sum(MP.bills, b => b.a), inc = sum(MP.accounts, a => a.c.inc), toRes = sum(MP.transfers.filter(t => t.to.key === RES.key), t => t.a);
+  const help = fromRes + nets + bills - toRes, short = T.rest < -0.5, heavy = !short && help >= heavyMin(inc);
+  const taken = fromRes + bills + sum(MP.transfers.filter(t => t.from.key === RES.key && t.to.ext), t => t.a) + nets;
+  return { help, short, heavy, taken, nets, fromRes, inc, rest: T.rest };
+}
 /** Les 12 mois du plan (mêmes calculs que Mon mois). */
 function yearRows(){
   const SQ = serreSeq(0);
@@ -2022,8 +2031,7 @@ function yearRows(){
     const fromRes = sum(MP.transfers.filter(t => t.from.key === RES.key && !isExt(t.to)), t => t.a), nets = sum(MP.transfers.filter(t => t.from.ext), t => t.a);
     const big = MP.bills.slice().sort((a, b) => b.a - a.a), inc = sum(MP.accounts, a => a.c.inc);
     // ce que la réserve et les filets paient ce mois-ci, net de ce qu'on y met (en Équilibré, la réserve paie aussi les factures à date)
-    const toRes = sum(MP.transfers.filter(t => t.to.key === RES.key), t => t.a), help = fromRes + nets + (zero ? 0 : sum(big, b => b.a)) - toRes;
-    const short = T.rest < -0.5, heavy = !short && help >= heavyMin(inc);
+    const toRes = sum(MP.transfers.filter(t => t.to.key === RES.key), t => t.a), W = monthWeight(MP), help = W.help, short = W.short, heavy = W.heavy;
     // ce qui est pris dans la réserve, la carte ou l'épargne perso, et ce qui y est remis (net pour la réserve)
     const multi = people().length >= 2, who = u => multi ? ` ${firstName(u)}` : '', moves = [];
     const resOut = fromRes + (zero ? 0 : sum(big, b => b.a)) + sum(MP.transfers.filter(t => t.from.key === RES.key && t.to.ext), t => t.a);   // en Équilibré, la réserve paie aussi les factures à date
@@ -3449,6 +3457,8 @@ function viewMois(){
     <div class="m-top"><button class="mini press" data-act="plan-off" data-d="-1" ${off <= 0 ? 'disabled' : ''} aria-label="Mois précédent">‹</button>
       <button class="m-pill ${MI.key} press" data-act="mode-info" aria-label="Mode ${MI.mode.label} : voir l'explication"><i></i>${MI.mode.label}<span>${goalShort}</span>${ic('chev', 2.4)}</button>
       <button class="mini press" data-act="plan-off" data-d="1" ${off >= 11 ? 'disabled' : ''} aria-label="Mois suivant">›</button></div>
+    ${(() => { const W = monthWeight(MP); return W.short ? `<div class="m-weight short"><b>Ça ne passe pas</b><span>Il manque ${eur(-W.rest, 0)} ce mois-ci, même avec la réserve${W.nets > 0.5 ? ' et les renforts' : ''}.</span></div>`
+      : W.heavy ? `<div class="m-weight"><b>Mois lourd</b><span>La réserve${W.nets > 0.5 ? ' et les renforts paient' : ' paie'} ${eur(W.taken, 0)} des dépenses ce mois-ci. Elle a été préparée les mois d'avant.</span></div>` : ''; })()}
     <section class="card m-sum"><div class="m-sec-h"><h2>Budget prévu</h2></div>
       ${multi || MP.accounts.length > 1 ? `<div class="m-chips">${chips.map(([k, l]) => `<button class="m-chip press" data-act="mscope" data-k="${esc(k)}" aria-pressed="${scope === k}">${esc(l)}</button>`).join('')}</div>` : ''}
       <div class="m-bar"><i style="width:${pct(T.pay)}%" class="p"></i><i style="width:${pct(T.side)}%" class="s"></i><i style="width:${pct(Math.max(0, T.rest))}%" class="r"></i></div>
