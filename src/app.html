@@ -442,11 +442,13 @@ button.row:hover{background:var(--fill2)}
 .act-alt{display:flex;gap:8px;flex-wrap:wrap}.act-alt .btn{flex:1}
 .y-mv{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;margin-top:-2px}.y-take{color:var(--orange);font-weight:600}.y-give{color:var(--green);font-weight:600}
 .yr{border-top:.5px solid var(--sep);padding-top:8px;display:flex;flex-direction:column;gap:6px}.yr-r{display:grid;grid-template-columns:64px repeat(3,minmax(0,1fr));gap:6px;align-items:baseline;font-size:14px}.yr-r.yr-4{grid-template-columns:60px repeat(4,minmax(0,1fr))}.yr-r>span{font-size:12px;color:var(--fg2);font-weight:600}.yr-r b{font-size:14.5px;text-align:right}
+.ys-k4 em{font-style:normal;font-size:11px;opacity:.75}.ys-real{font-weight:600}.ys-real.chg{color:var(--accent)!important}.yr-h small{text-transform:none;letter-spacing:0;font-weight:500}
 .yr-h{font-size:12px;color:var(--fg2);font-weight:700;text-transform:uppercase;letter-spacing:.04em}.yr-v{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.yr-v b{padding:0 9px;font-size:15px}.yr-v b.chg{color:var(--accent)}
 .yr-t{display:grid;grid-template-columns:64px repeat(3,minmax(0,1fr));gap:6px;font-size:11.5px;color:var(--fg2);text-align:right}.yr-imp{margin:0;font-size:13px;line-height:1.4;color:var(--fg2)}.yr-imp b{color:var(--fg)}.yr .in,.y-past .in{color:var(--green)}.yr .out,.y-past .out{color:var(--red)}
 .y-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.y-tiles .m-tile{min-height:0;padding:7px 8px;border-radius:11px}.y-tiles .m-tile b{font-size:15px;letter-spacing:-.01em}.y-tiles .m-tl{font-size:11px;gap:4px}.y-tiles .m-tl i{width:7px;height:7px}.y-row{grid-template-columns:44px minmax(0,1fr) auto!important}.y-mo{display:flex;flex-direction:column;align-items:center;line-height:1.1}.y-mo b{font-size:15px;text-transform:capitalize}.y-mo small{font-size:11px;color:var(--fg2)}
 .y-row.hard .y-mo b{color:var(--orange)}.y-row.short .y-mo b{color:var(--red)}.y-row.sel{background:var(--accent-soft,rgba(10,102,255,.08))}.y-row .bad{color:var(--red);font-weight:650}.y-row .v.neg{color:var(--red)}.y-row .v small{display:block;font-size:11px;color:var(--fg2);font-weight:500}
 .y-in{color:var(--green);font-weight:600}.y-out{color:var(--orange);font-weight:600}
+.b-kind{display:flex;gap:10px;align-items:center;margin-bottom:16px}.b-kind .seg{flex:1;max-width:360px}.b-new{height:36px;padding:0 14px;font-size:14px;flex:none;white-space:nowrap}
 .b-tools{display:flex;flex-direction:column;gap:10px;margin:0 0 4px}
 .b-search{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 12px;border-radius:12px;background:var(--fill);color:var(--fg2)}
 .b-search svg{width:18px;height:18px;flex:none}.b-search input{flex:1;min-width:0;border:0;background:none;font:inherit;font-size:16px;color:var(--fg);outline:none}.b-search input::-webkit-search-cancel-button{display:none}
@@ -855,12 +857,11 @@ img.avatar{object-fit:cover;background:var(--fill)}
 <div id="app">
   <aside class="side" aria-label="Navigation">
     <div class="brand"><span class="brand-mark" data-ic="logo"></span><span id="side-name">Bud Jet</span></div>
-    <button class="side-add press" data-act="new"><span data-ic="plus"></span>Nouvelle ligne</button>
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <span class="sync" id="sync-side"><i></i><span>Connexion…</span></span>
       <div class="share" id="share-hint"></div>
-      <div><span class="kbd">N</span> nouvelle ligne · <span class="kbd">S</span><span class="kbd">M</span><span class="kbd">T</span><span class="kbd">A</span> période</div>
+      <div><span class="kbd">S</span><span class="kbd">M</span><span class="kbd">T</span><span class="kbd">A</span> période</div>
     </div>
   </aside>
   <main class="main" id="main" tabindex="-1"></main>
@@ -1974,14 +1975,14 @@ function viewBudget(){
   return `${header('Revenus et dépenses', 'Budget')}
   ${exampleBanner()}
   ${state.lines.length ? budgetOverview() : ''}
-  <div class="seg" role="group" aria-label="Type" style="max-width:360px;margin-bottom:16px">
+  <div class="b-kind"><div class="seg" role="group" aria-label="Type">
     <span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${k==='expense'?0:100}%)"></span>
     <button data-kind="expense" aria-pressed="${k==='expense'}">Dépenses</button><button data-kind="income" aria-pressed="${k==='income'}">Revenus</button>
-  </div>
+  </div><button class="btn primary press b-new" data-act="new" data-kind="${k}">${ic('plus',2.4)}Nouvelle ligne</button></div>
   ${state.lines.length===0 ? emptyState() : `
   <div class="totalbar"${k==='expense' ? ' hidden' : ''}><div><div class="muted small">Total ${k==='expense' ? `des dépenses${{all:'', private:' privées', pro:' professionnelles'}[scopeNow()]}` : `des revenus${scWord}`} ${P_.noun}</div>
     <div class="big num${anim}">${eurBig(total)}</div></div>
-    <button class="btn tint press desk-cols" data-act="new" data-kind="${k}">${ic('plus',2.4)} Ajouter</button></div>
+    </div>
   ${budgetTools(k)}
   <div id="b-list">${budgetList(k, anim)}</div>
   ${lines.length===0?`<div class="card empty"><h2>Aucun ${k==='expense'?'poste de dépense':'revenu'}</h2><p>Ajoute-en un pour l'intégrer au budget.</p><button class="btn primary press" data-act="new" data-kind="${k}">${ic('plus',2.4)}Ajouter</button></div>`:''}`}`;
@@ -2015,7 +2016,11 @@ function yearSummary(){
   const ren = [...Object.entries(card).map(([u, a]) => `carte${nmU(u)} ${eur(a, 0)}`), ...Object.entries(persIn).map(([u, a]) => `épargne${nmU(u)} ${eur(a, 0)} (${eur(persBack[u] || 0, 0)} remboursés dans l'année)`)];
   const li = (t, v) => `<li><b>${t}</b> : ${v}</li>`;
   return `<section class="card ys"><div class="card-h"><h2>L'année en résumé</h2><span class="muted small">${MONTHS_L[R[0].month]} ${R[0].year} à ${end}</span></div>
-    <div class="ys-k4">${[['Rentrées', tot('inc'), sum(R, r => r.fromRes + r.nets) > 0.5 ? `dont ${eur(sum(R, r => r.fromRes + r.nets), 0)} repris ${sum(R, r => r.nets) > 0.5 ? '(réserve, renforts)' : 'à la réserve'}` : ''], ['À payer', tot('pay'), ''], ['Réserve', tot('side'), ''], ['Reste', restY, `${eur(restY / 12, 0)} par mois`]].map(([t, v, sub]) => `<div><span>${t}</span><b class="num">${eur(v, 0)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`).join('')}</div>
+    ${(() => { const M = Array.from({ length: 12 }, (_, o) => monthReal(o)).filter(r => r.n), ri = sum(M, r => r.inc), re = sum(M, r => r.exp);
+      const rv = M.length ? [tot('inc') + ri, tot('pay') + re, tot('side') + ri - re, restY] : null;
+      const T4 = [['Rentrées', tot('inc'), sum(R, r => r.fromRes + r.nets) > 0.5 ? `dont ${eur(sum(R, r => r.fromRes + r.nets), 0)} repris ${sum(R, r => r.nets) > 0.5 ? '(réserve, renforts)' : 'à la réserve'}` : ''], ['À payer', tot('pay'), ''], ['Réserve', tot('side'), ''], ['Reste', restY, `${eur(restY / 12, 0)} par mois`]];
+      return `<div class="ys-k4">${T4.map(([t, v, sub], i) => `<div><span>${t} <em>budget</em></span><b class="num">${eur(v, 0)}</b>${sub ? `<small>${sub}</small>` : ''}${rv ? `<small class="ys-real${Math.abs(rv[i] - v) >= 0.5 ? ' chg' : ''}">réalisé ${eur(rv[i], 0)}</small>` : ''}</div>`).join('')}</div>
+        ${rv ? '<p class="muted small" style="margin:-4px 0 0">Réalisé = budget + écarts encodés (Mon mois, Réalisé).</p>' : '<p class="muted small" style="margin:-4px 0 0">Ces chiffres sont le budget prévu. Le réalisé s\'ajoutera ici dès que des montants seront encodés.</p>'}`; })()}
     <ul class="ys-l">
       ${li('Modes', modesTxt)}
       ${(() => { const M = []; for(let o = -12; o <= 11; o++){ const r = monthReal(o); if(r.n) M.push({ o, r }); }
