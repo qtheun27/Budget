@@ -1152,8 +1152,10 @@ function occurrences(l, start, end){
   while(r >= start && i > -600){ i--; r = addMonths(d, k*i); }
   while(r < start && i < 600){ i++; r = addMonths(d, k*i); }
   while(r < end && i < 600){ out.push(r); i++; r = addMonths(d, k*i); }
-  const e = endDate(l);
-  return e ? out.filter(x => x <= e) : out;
+  const e = endDate(l), t = today0();
+  // la date notée est la prochaine échéance : pour une dépense à date (tous les 2 mois ou plus), rien entre aujourd'hui et cette date
+  const next = k >= 2 && d > t ? (x => x >= d || x < t) : (() => true);
+  return out.filter(x => next(x) && (!e || x <= e));
 }
 /** Provision vue selon les filtres : montants à la part privée ou pro de la ligne (f = 1 si la ligne compte entièrement). */
 /** Retard de départ : ce qui aurait déjà dû être mis de côté pour les factures obligatoires, à constituer à part. */
