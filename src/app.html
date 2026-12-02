@@ -2534,7 +2534,8 @@ function planColumns(off = 0){
     const r = { inc:[], cur:[], bills:[], prov:[], extra:[], late:[], save:[] }, done = depDone(per, c);
     act.forEach(l => {
       const f = c.f(l) * pauseF(l, per.start); if(!(f > 0)) return;
-      const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
+      const inP = () => { if(l.freq === 'multi') return sum(multiOccurrences(l, ms, me), o => o.amt); const wk = weeklyDates(l, ms, me); if(l.freq === 'weekly' && validDate(l.due)) return (wk ? wk.length : 0) * (+l.amount || 0);   // chaque semaine le même montant : 4 ou 5 fois selon le mois
+      const occ = occurrences(l, ms, me); return occ === null ? yearlyRaw(l) / 12 : occ.length * (+l.amount || 0); };
       if(l.kind === 'income'){
         if(endIncome(l)){ const occ = occurrences(l, addMonths(ms, -1), addMonths(me, -1)) || []; const a = occ.length * (+l.amount || 0) * f; if(a) r.inc.push({ l, a, d: occ[0], prev: true }); return; }   // salaire de fin du mois précédent
         const a = inP() * f; if(a) r.inc.push({ l, a }); return; }
