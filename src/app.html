@@ -429,7 +429,9 @@ button.row:hover{background:var(--fill2)}
 @media(max-width:420px){.ys-k4{grid-template-columns:1fr 1fr}}
 .ys-l{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.ys-l .bad{color:var(--red)}
 .ys-prop{display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);border-radius:14px;padding:12px}.ys-prop.off{background:var(--fill)}.ys-prop svg{width:20px;height:20px;flex:none;color:var(--green);margin-top:2px}.ys-prop.off svg{color:var(--fg2)}.ys-prop p{margin:4px 0 8px;font-size:14px;line-height:1.4}.ys-prop .btn{height:36px;padding:0 14px;font-size:14px}
-.m-sec-h h2{margin:0 0 8px;font-size:17px}.ap-p{display:flex;flex-direction:column;gap:2px;margin-top:10px}.ap-p+.ap-p{border-top:.5px solid var(--sep);padding-top:12px}.ap-ph{display:flex;align-items:center;gap:8px;margin-bottom:4px}.ap-ph b{font-size:16px}.ap-ph small{font-size:12.5px;color:var(--fg2)}.ap-tot{margin-left:auto;font-size:13px;font-weight:650;color:var(--fg2);white-space:nowrap}.ap-l{display:flex;flex-direction:column}.ap-res .num{color:#0E7490}.ap-warn .num{color:var(--red)}
+.m-sec-h h2{margin:0 0 8px;font-size:17px}.ap-p{display:flex;flex-direction:column;gap:2px;margin-top:10px}.ap-p+.ap-p{border-top:.5px solid var(--sep);padding-top:12px}.ap-ph{display:flex;align-items:center;gap:8px;margin-bottom:4px}.ap-ph b{font-size:16px}.ap-ph small{font-size:12.5px;color:var(--fg2)}.ap-cur{margin-top:4px;border-radius:12px;background:var(--fill);padding:2px 12px}.ap-cur>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;padding:9px 0}.ap-cur>summary::-webkit-details-marker{display:none}.ap-cur>summary>span{flex:1;display:flex;flex-direction:column;min-width:0}.ap-cur>summary small{font-size:12px;color:var(--fg2)}.ap-cur>summary svg{width:16px;height:16px;transform:rotate(90deg);color:var(--fg2)}.ap-cur[open]>summary svg{transform:rotate(-90deg)}
+.ap-cr{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:8px;padding:6px 0;border-top:.5px solid var(--sep);font-size:13.5px}.ap-cr span{color:var(--fg2)}.ap-cr b:first-of-type{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ap-cr small{color:var(--fg2);font-weight:400}
+.ap-tot{margin-left:auto;font-size:13px;font-weight:650;color:var(--fg2);white-space:nowrap}.ap-l{display:flex;flex-direction:column}.ap-res .num{color:#0E7490}.ap-warn .num{color:var(--red)}
 .rl{display:flex;flex-direction:column;gap:10px}.rl-h{display:flex;justify-content:space-between;align-items:center;gap:10px}.rl-h h2{margin:0;font-size:17px}.rl-seg{width:200px;flex:none}
 .rl-sum{margin:0;font-size:14px;line-height:1.4}.rl-sum .muted{display:block}.rl-sum .in,.rl-v .in{color:var(--green)}.rl-sum .out,.rl-v .out{color:var(--red)}
 .rl-g{display:flex;flex-direction:column}.rl-r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;border-top:.5px solid var(--sep);text-align:left;color:var(--fg);width:100%}
@@ -3376,8 +3378,12 @@ function actionPlan(MP){
   MP.accounts.forEach(a => {
     (zero ? a.bills : []).forEach(b => out.push({ who: owner(a.c), d: b.d, t: `Payer ${b.l.label}${a.c.pro ? ' (compte pro)' : ''}`, s: b.flex ? 'envie gardée' : '', a: b.a, k: 'bill' }));
     (zero ? [] : a.billsRes || []).forEach(b => out.push({ who: 'res', d: b.d, t: `Payer ${b.l.label}`, s: b.flex ? 'envie' : '', a: b.a, k: 'bill' }));
-    if(a.cardDue > 0.5) out.push({ who: owner(a.c), d: D0, t: 'Prélèvement de la carte de crédit', s: 'dépenses du mois dernier, automatique', a: a.cardDue, k: 'bill' }); });
-  return out.sort((x, y) => x.d - y.d || (x.k === 'bill') - (y.k === 'bill'));
+    if(a.cardDue > 0.5) out.push({ who: owner(a.c), d: D0, t: 'Prélèvement de la carte de crédit', s: 'dépenses du mois dernier, automatique', a: a.cardDue, k: 'bill' });
+    // les charges habituelles du mois (domiciliations, ordres permanents, courses…) : rappelées à part
+    const dOf = l => { const o = validDate(l.due) ? occurrences(l, MP.P.per.start, MP.P.per.end) : null; return o && o.length ? o[0] : null; };
+    (a.cur || []).forEach(x => out.push({ who: owner(a.c), d: dOf(x.l), t: x.l.label, s: a.c.pro ? 'compte pro' : '', a: x.a, k: 'cur' }));
+    (a.saves || []).forEach(x => out.push({ who: owner(a.c), d: dOf(x.l), t: x.l.label, s: `épargne${a.c.pro ? ' · compte pro' : ''}`, a: x.a, k: 'cur' })); });
+  return out.sort((x, y) => (x.d || D0) - (y.d || D0) || (x.k === 'bill') - (y.k === 'bill') || y.a - x.a);
 }
 /** Plan d'actions affiché par personne : chacun voit ce qu'il a à faire, dans l'ordre des dates. */
 function actionPlanHTML(MP){
@@ -3389,10 +3395,12 @@ function actionPlanHTML(MP){
     : w === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span><b>Compte commun</b>`
     : w === 'all' ? `<span class="avatar sm mc-ic">${ic('user', 2)}</span><b>À faire</b><small></small>` : `${avatar(w, 'sm')}<b>${esc(firstName(w))}</b><small>${w === me ? 'toi' : ''}</small>`;
   const dchip = d => `<span class="date-chip"><b>${d.getDate()}</b><span>${MONTHS[d.getMonth()].replace('.', '')}</span></span>`;
-  return order.map(w => { const L = AP.filter(x => x.who === w); if(!L.length) return '';
+  return order.map(w => { const all = AP.filter(x => x.who === w), L = all.filter(x => x.k !== 'cur'), C = all.filter(x => x.k === 'cur'); if(!all.length) return '';
     const tr = sum(L.filter(x => x.k !== 'bill'), x => x.a);
     return `<div class="ap-p"><div class="ap-ph">${head(w)}${tr > 0.5 && w !== 'res' ? `<span class="ap-tot">${eur(tr, 0)} à virer</span>` : ''}</div>
-      ${L.map(x => `<div class="td-i ap-${x.k}">${dchip(x.d)}<span class="td-tx"><b>${esc(x.t)}</b>${x.s ? `<span>${esc(x.s)}</span>` : ''}</span><b class="num">${eur(x.a, 0)}</b></div>`).join('')}</div>`; }).join('');
+      ${L.map(x => `<div class="td-i ap-${x.k}">${dchip(x.d)}<span class="td-tx"><b>${esc(x.t)}</b>${x.s ? `<span>${esc(x.s)}</span>` : ''}</span><b class="num">${eur(x.a, 0)}</b></div>`).join('')}
+      ${C.length ? `<details class="ap-cur"><summary><span><b>Charges habituelles du mois</b><small>${C.length} ligne${C.length > 1 ? 's' : ''} : prélèvements, ordres permanents, courses… déjà comptées dans le budget</small></span><b class="num">${eur(sum(C, x => x.a), 0)}</b>${ic('chev', 2.2)}</summary>
+        ${C.map(x => `<div class="ap-cr"><span>${x.d ? `${x.d.getDate()} ${MONTHS[x.d.getMonth()]}` : 'sans date'}</span><b>${esc(x.t)}${x.s ? `<small> · ${esc(x.s)}</small>` : ''}</b><b class="num">${eur(x.a, 0)}</b></div>`).join('')}</details>` : ''}</div>`; }).join('');
 }
 function viewMois(){
   if(!state.lines.length) return `${header(new Date().toLocaleDateString('fr-BE', { weekday:'long', day:'numeric', month:'long' }), esc(state.meta.name || 'Bud Jet'), false)}${emptyState()}`;
