@@ -429,7 +429,7 @@ button.row:hover{background:var(--fill2)}
 @media(max-width:420px){.ys-k4{grid-template-columns:1fr 1fr}}
 .ys-l{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.4}.ys-l .bad{color:var(--red)}
 .ys-prop{display:flex;gap:10px;align-items:flex-start;background:var(--green-soft);border-radius:14px;padding:12px}.ys-prop.off{background:var(--fill)}.ys-prop svg{width:20px;height:20px;flex:none;color:var(--green);margin-top:2px}.ys-prop.off svg{color:var(--fg2)}.ys-prop p{margin:4px 0 8px;font-size:14px;line-height:1.4}.ys-prop .btn{height:36px;padding:0 14px;font-size:14px}
-.m-sec-h h2{margin:0 0 8px;font-size:17px}.ap-l{display:flex;flex-direction:column}.ap-res .num{color:#0E7490}.ap-warn .num{color:var(--red)}
+.m-sec-h h2{margin:0 0 8px;font-size:17px}.ap-p{display:flex;flex-direction:column;gap:2px;margin-top:10px}.ap-p+.ap-p{border-top:.5px solid var(--sep);padding-top:12px}.ap-ph{display:flex;align-items:center;gap:8px;margin-bottom:4px}.ap-ph b{font-size:16px}.ap-ph small{font-size:12.5px;color:var(--fg2)}.ap-tot{margin-left:auto;font-size:13px;font-weight:650;color:var(--fg2);white-space:nowrap}.ap-l{display:flex;flex-direction:column}.ap-res .num{color:#0E7490}.ap-warn .num{color:var(--red)}
 .rl{display:flex;flex-direction:column;gap:10px}.rl-h{display:flex;justify-content:space-between;align-items:center;gap:10px}.rl-h h2{margin:0;font-size:17px}.rl-seg{width:200px;flex:none}
 .rl-sum{margin:0;font-size:14px;line-height:1.4}.rl-sum .muted{display:block}.rl-sum .in,.rl-v .in{color:var(--green)}.rl-sum .out,.rl-v .out{color:var(--red)}
 .rl-g{display:flex;flex-direction:column}.rl-r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;border-top:.5px solid var(--sep);text-align:left;color:var(--fg);width:100%}
@@ -3357,25 +3357,42 @@ function scheduleTransfers(MP){
   });
   return out;
 }
-/** Le plan d'actions du mois, dans l'ordre des dates. */
+/** Le plan d'actions du mois : qui fait quoi, quand. who = la personne qui agit (uid), 'common' (compte commun) ou 'res' (réserve). */
 function actionPlan(MP){
-  const multi = people().length >= 2, D0 = MP.P.per.start, out = [], zero = MP.MI.key === 'serre';
-  const lbl = c => accLabel(c, multi);
-  if(MP.debtTot > 0.5) out.push({ d: D0, t: 'Rembourser le découvert ou la carte', s: 'avant tout le reste : ça coûte des intérêts', a: MP.debtTot, k: 'warn' });
+  const multi = people().length >= 2, D0 = MP.P.per.start, out = [], zero = MP.MI.key === 'serre', me1 = multi ? null : 'all';
+  const owner = c => c.key === RES.key ? 'res' : c.key === 'common' ? 'common' : (multi ? c.uid : 'all');
+  const to = c => c.key === RES.key ? 'la réserve' : c.key === 'common' ? 'le compte commun' : c.ext ? accLabel(c, multi) : c.pro ? (multi ? `le compte pro de ${firstName(c.uid)}` : 'le compte pro') : (multi ? `le compte de ${firstName(c.uid)}` : 'le compte privé');
+  const from = c => c.pro ? ' depuis le compte pro' : '';
+  if(MP.debtTot > 0.5){ const w = MP.MI.st.who; out.push({ who: w && multi ? w : (multi ? 'common' : 'all'), d: D0, t: 'Rembourser le découvert ou la carte', s: 'avant tout le reste : ça coûte des intérêts', a: MP.debtTot, k: 'warn' }); }
   // les virements, découpés selon les dates où l'argent arrive (même virement le même jour : regroupé)
   const S = scheduleTransfers(MP), G = {};
   S.forEach(x => { const k = `${x.t.from.key}>${x.t.to.key}>${+x.d}`; if(G[k]) G[k].a += x.a; else G[k] = { ...x }; });
-  Object.values(G).forEach(({ t, d: D, a }) => { const why = t.det.filter(x => Math.abs(x.a) >= 0.5).map(x => x.t).slice(0, 2).join(' · '), part = new Set(S.filter(x => x.t === t).map(x => +x.d)).size > 1 ? ' (en partie)' : '';
-    if(a < 0.5) return;
-    if(t.from.ext === 'card') out.push({ d: D, t: `Payer avec ${lbl(t.from).replace('Carte', 'la carte de')}`, s: 'prélevée sur le compte privé le mois prochain', a, k: 'res' });
-    else if(t.from.ext === 'ep') out.push({ d: D, t: `Virer de ${lbl(t.from).replace('Épargne', "l'épargne de")} vers ${lbl(t.to)}`, s: 'avance remboursée dès que possible', a, k: 'res' });
-    else if(t.to.ext === 'ep') out.push({ d: D, t: `Rembourser ${lbl(t.to).replace('Épargne', "l'épargne de")} depuis ${lbl(t.from)}${part}`, s: why, a, k: 'res' });
-    else if(t.to.key === RES.key) out.push({ d: D, t: `Mettre dans la réserve depuis ${lbl(t.from)}${part}`, s: why, a, k: 'res' });
-    else if(t.from.key === RES.key) out.push({ d: D, t: `Reprendre de la réserve vers ${lbl(t.to)}`, s: why, a, k: 'res' });
-    else out.push({ d: D, t: `Virer de ${lbl(t.from)} vers ${lbl(t.to)}${part}`, s: why, a, k: 'tr' }); });
-  MP.accounts.forEach(a => { (zero ? a.bills : a.billsRes || []).forEach(b => out.push({ d: b.d, t: zero ? `Payer ${b.l.label}` : `La réserve paie ${b.l.label}`, s: `${lbl(a.c)}${b.flex ? ' · envie' : ''}`, a: b.a, k: 'bill' }));
-    if(a.cardDue > 0.5) out.push({ d: D0, t: 'Prélèvement de la carte', s: `${lbl(a.c)} · dépenses du mois dernier`, a: a.cardDue, k: 'bill' }); });
+  Object.values(G).forEach(({ t, d, a }) => { if(a < 0.5) return;
+    const why = t.det.filter(x => Math.abs(x.a) >= 0.5 && x.a > 0).map(x => x.t).slice(0, 1).join(''), part = new Set(S.filter(x => x.t === t).map(x => +x.d)).size > 1 ? ' (une partie)' : '';
+    if(t.from.ext === 'card') out.push({ who: owner({ key: t.to.key, uid: t.from.uid }), d, t: 'Payer avec la carte de crédit', s: 'prélevée sur ton compte le mois prochain', a, k: 'res' });
+    else if(t.from.ext === 'ep') out.push({ who: multi ? t.from.uid : 'all', d, t: `Virer de ton épargne perso vers ${to(t.to)}`, s: 'avance remboursée par le foyer dès que possible', a, k: 'res' });
+    else if(t.from.key === RES.key) out.push({ who: 'res', d, t: `Reprendre de la réserve vers ${to(t.to)}`, s: why, a, k: 'res' });
+    else out.push({ who: owner(t.from), d, t: `Virer${from(t.from)} vers ${multi && t.to.uid && t.to.uid === t.from.uid ? (t.to.pro ? 'ton compte pro' : 'ton compte privé') : to(t.to)}${part}`, s: why, a, k: isExt(t.to) ? 'res' : 'tr' }); });
+  MP.accounts.forEach(a => {
+    (zero ? a.bills : []).forEach(b => out.push({ who: owner(a.c), d: b.d, t: `Payer ${b.l.label}${a.c.pro ? ' (compte pro)' : ''}`, s: b.flex ? 'envie gardée' : '', a: b.a, k: 'bill' }));
+    (zero ? [] : a.billsRes || []).forEach(b => out.push({ who: 'res', d: b.d, t: `Payer ${b.l.label}`, s: b.flex ? 'envie' : '', a: b.a, k: 'bill' }));
+    if(a.cardDue > 0.5) out.push({ who: owner(a.c), d: D0, t: 'Prélèvement de la carte de crédit', s: 'dépenses du mois dernier, automatique', a: a.cardDue, k: 'bill' }); });
   return out.sort((x, y) => x.d - y.d || (x.k === 'bill') - (y.k === 'bill'));
+}
+/** Plan d'actions affiché par personne : chacun voit ce qu'il a à faire, dans l'ordre des dates. */
+function actionPlanHTML(MP){
+  const AP = actionPlan(MP), multi = people().length >= 2;
+  if(!AP.length) return '<p class="muted">Rien à faire ce mois-ci.</p>';
+  const me = state.user && people().includes(state.user.uid) ? state.user.uid : null;
+  const order = [...(multi ? [me, ...people().filter(u => u !== me)].filter(Boolean) : ['all']), 'common', 'res'];
+  const head = w => w === 'res' ? `<span class="avatar sm mc-ic res">${ic('jar', 2)}</span><b>Réserve</b><small>ce qui sort de la réserve</small>`
+    : w === 'common' ? `<span class="avatar sm mc-ic">${ic('users', 2)}</span><b>Compte commun</b>`
+    : w === 'all' ? `<span class="avatar sm mc-ic">${ic('user', 2)}</span><b>À faire</b><small></small>` : `${avatar(w, 'sm')}<b>${esc(firstName(w))}</b><small>${w === me ? 'toi' : ''}</small>`;
+  const dchip = d => `<span class="date-chip"><b>${d.getDate()}</b><span>${MONTHS[d.getMonth()].replace('.', '')}</span></span>`;
+  return order.map(w => { const L = AP.filter(x => x.who === w); if(!L.length) return '';
+    const tr = sum(L.filter(x => x.k !== 'bill'), x => x.a);
+    return `<div class="ap-p"><div class="ap-ph">${head(w)}${tr > 0.5 && w !== 'res' ? `<span class="ap-tot">${eur(tr, 0)} à virer</span>` : ''}</div>
+      ${L.map(x => `<div class="td-i ap-${x.k}">${dchip(x.d)}<span class="td-tx"><b>${esc(x.t)}</b>${x.s ? `<span>${esc(x.s)}</span>` : ''}</span><b class="num">${eur(x.a, 0)}</b></div>`).join('')}</div>`; }).join('');
 }
 function viewMois(){
   if(!state.lines.length) return `${header(new Date().toLocaleDateString('fr-BE', { weekday:'long', day:'numeric', month:'long' }), esc(state.meta.name || 'Bud Jet'), false)}${emptyState()}`;
@@ -3388,7 +3405,6 @@ function viewMois(){
   const det = tile ? moisDetail(MP, scope, tile) : [];
   const goalShort = MI.key === 'serre' && MI.exit ? ` · objectif ${MONTHS[MI.exit.month].replace('.', '')} ${MI.exit.year}` : '';
   // plan d'actions
-  const AP = actionPlan(MP), dchip = d => `<span class="date-chip"><b>${d.getDate()}</b><span>${MONTHS[d.getMonth()].replace('.', '')}</span></span>`;
   // réalisé (mois en cours ou précédent)
   const rOff = off === 0 && state.rOff === -1 ? -1 : 0, RL = off === 0 ? realOf(rOff) : null;
   const rRow = x => { const r = x.act, real = r ? +r.amount : null, diff = r ? (x.kind === 'income' ? real - x.plan : x.plan - real) : 0;
@@ -3418,7 +3434,7 @@ function viewMois(){
       ${tile ? detHTML(det, tile, `<button class="link small" data-act="mtile" data-k="${tile}">Fermer</button>`) : ''}
     </section>
     <section class="card m-todo"><div class="m-todo-h"><h2>Plan d'actions</h2><span class="muted small">pour tenir le budget</span></div>
-      ${AP.length ? `<div class="ap-l">${AP.map(x => `<div class="td-i ap-${x.k}">${dchip(x.d)}<span class="td-tx"><b>${esc(x.t)}</b>${x.s ? `<span>${esc(x.s)}</span>` : ''}</span><b class="num">${eur(x.a, 0)}</b></div>`).join('')}</div>` : '<p class="muted">Rien à faire ce mois-ci.</p>'}
+      ${actionPlanHTML(MP)}
     </section>
   </div>
   <div class="m-col">${realHTML}</div>
