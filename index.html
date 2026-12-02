@@ -1113,6 +1113,11 @@ const activeParts = (l, at) => partsOf(l).filter(p => partActive(p, at));
 const multiTotal = (l, at) => sum(activeParts(l, at), p => +p.amount);
 const dayIn = (y, m, day) => new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate()));
 /** Prélèvements d'une ligne « plusieurs fois par mois » compris dans [start, end). */
+/** Dates d'une ligne hebdomadaire dans [start, end), à partir de sa date (ou null sans date). */
+function weeklyDates(l, start, end){ if(l.freq !== 'weekly' || !validDate(l.due)) return null; const d0 = parseDate(l.due), e = endDate(l), out = [];
+  let d = new Date(d0); const k = Math.ceil((start - d) / (7 * 864e5)); d.setDate(d.getDate() + 7 * k);
+  for(; d < end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)) if(d >= start && (!e || d <= e)) out.push(new Date(d));
+  return out.length ? out : null; }
 function multiOccurrences(l, start, end){
   const out = [], e = endDate(l), ps = partsOf(l);
   if(!ps.length) return out;
@@ -1267,7 +1272,7 @@ let F = null;    // Firebase { app, auth, db, A, S } (appli installée)
 const IN_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 const FB_VERSION = '10.14.1';
 /** Horodatage de la version, inscrit par build.sh (0 dans l'aperçu). */
-const BUILD = +'1796191626' || 0;
+const BUILD = +'1796192603' || 0;
 /** Console d'administration : réservée à cette adresse, vérifiée aussi par les règles du serveur. */
 const ADMIN_EMAIL = 'q.theuninck@gmail.com';
 const isAdmin = () => !!(F && state.user && state.user.email === ADMIN_EMAIL);
@@ -3345,13 +3350,16 @@ function realOf(off){
  *  au plus tôt, sans jamais faire passer le compte sous zéro, ni maintenant ni pour une facture à venir. */
 function scheduleTransfers(MP){
   const per = MP.P.per, ms = per.start, me = per.end, zero = MP.MI.key === 'serre';
-  const occD = l => { const o = validDate(l.due) && l.freq !== 'weekly' ? occurrences(l, ms, me) : null; return o && o.length ? o : null; };
+  const occD = l => { if(l.freq === 'multi'){ const m = multiOccurrences(l, ms, me); return m.length ? m.map(o => o.date) : null; }
+    if(l.freq === 'weekly') return weeklyDates(l, ms, me);
+    const o = validDate(l.due) ? occurrences(l, ms, me) : null; return o && o.length ? o : null; };
+  const occW = l => { if(l.freq !== 'multi') return null; const m = multiOccurrences(l, ms, me), T = sum(m, o => o.amt); return T > 0 ? m.map(o => ({ d: o.date, w: o.amt / T })) : null; };
   const spread = a => [1, 8, 15, 22].map(dd => ({ d: new Date(ms.getFullYear(), ms.getMonth(), dd), a: -a / 4 }));
   const ev = {};   // compte → [{ d, a }] : + rentrée, − sortie
   const push = (k, d, a) => { (ev[k] = ev[k] || []).push({ d, a }); };
   MP.P.cols.forEach(c => c.r.inc.forEach(x => { if(x.d){ push(c.key, x.d, x.a); return; } const o = occD(x.l); if(o) o.forEach(d => push(c.key, d, x.a / o.length)); else push(c.key, ms, x.a); }));
   MP.accounts.forEach(a => { const k = a.key;
-    (a.cur || []).forEach(x => { const o = occD(x.l); if(o) o.forEach(d => push(k, d, -x.a / o.length)); else spread(x.a).forEach(e => push(k, e.d, e.a)); });
+    (a.cur || []).forEach(x => { const w = occW(x.l); if(w){ w.forEach(o => push(k, o.d, -x.a * o.w)); return; } const o = occD(x.l); if(o) o.forEach(d => push(k, d, -x.a / o.length)); else spread(x.a).forEach(e => push(k, e.d, e.a)); });
     (zero ? a.bills || [] : []).forEach(b => push(k, b.d, -b.a));
     (a.saves || []).forEach(x => { const o = occD(x.l); push(k, o ? o[0] : ms, -x.a); });
     if(a.debt > 0.5) push(k, ms, -a.debt); if(a.cardDue > 0.5) push(k, ms, -a.cardDue); });
@@ -3399,7 +3407,10 @@ function actionPlan(MP){
     if(a.cardDue > 0.5) out.push({ who: owner(a.c), d: D0, t: 'Prélèvement de la carte de crédit', s: 'dépenses du mois dernier, automatique', a: a.cardDue, k: 'bill' });
     // les charges habituelles du mois (domiciliations, ordres permanents, courses…) : rappelées à part
     const dOf = l => { const o = validDate(l.due) ? occurrences(l, MP.P.per.start, MP.P.per.end) : null; return o && o.length ? o[0] : null; };
-    (a.cur || []).forEach(x => out.push({ who: owner(a.c), d: dOf(x.l), t: x.l.label, s: a.c.pro ? 'compte pro' : '', a: x.a, k: 'cur' }));
+    (a.cur || []).forEach(x => { if(x.l.freq === 'multi'){ const m = multiOccurrences(x.l, MP.P.per.start, MP.P.per.end), T = sum(m, o => o.amt);
+        if(T > 0){ m.forEach(o => out.push({ who: owner(a.c), d: o.date, t: `${x.l.label}${o.part && o.part.label ? ` (${o.part.label})` : ''}`, s: a.c.pro ? 'compte pro' : '', a: x.a * o.amt / T, k: 'cur' })); return; } }
+      const W = weeklyDates(x.l, MP.P.per.start, MP.P.per.end); if(W){ W.forEach(d => out.push({ who: owner(a.c), d, t: x.l.label, s: `${a.c.pro ? 'compte pro · ' : ''}chaque semaine`, a: x.a / W.length, k: 'cur' })); return; }
+      out.push({ who: owner(a.c), d: dOf(x.l), t: x.l.label, s: a.c.pro ? 'compte pro' : '', a: x.a, k: 'cur' }); });
     (a.saves || []).forEach(x => out.push({ who: owner(a.c), d: dOf(x.l), t: x.l.label, s: `épargne${a.c.pro ? ' · compte pro' : ''}`, a: x.a, k: 'cur' })); });
   return out.sort((x, y) => (x.d || D0) - (y.d || D0) || (x.k === 'bill') - (y.k === 'bill') || y.a - x.a);
 }
