@@ -3601,7 +3601,7 @@ function openQuick(o = {}){
       <div class="qk-chips q-lines">${top.map(l => `<button class="chip press" data-act="q-line" data-id="${esc(l.id)}" aria-pressed="${dr.line === l.id}"><span>${esc(l.label)}</span></button>`).join('')}
         <button class="chip press q-x" data-act="q-line" data-id="x" aria-pressed="${dr.line === 'x'}"><span>${inc ? 'Autre rentrée' : 'Imprévu'}</span></button>
         ${rest.length ? `<select class="chip qk-more${sel ? ' on' : ''}" id="q-all" aria-label="Autre ligne du budget"><option value="">Autre…</option>${rest.map(l => `<option value="${esc(l.id)}"${dr.line === l.id ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select>` : ''}</div>
-      <div class="qk-row"><input class="inp" id="q-note" maxlength="60" placeholder="${inc ? 'Note (ex. remboursement)' : 'Note (ex. Zara, pull Hugo)'}" value="${esc(dr.note)}" aria-label="Note"><input class="inp qk-date" id="q-date" type="date" min="${iso(p0)}" max="${iso(budgetPeriod(0).last)}" value="${esc(dr.date)}" aria-label="Date"></div>
+      <div class="qk-row"><input class="inp" id="q-note" maxlength="60" placeholder="${inc ? 'Note (ex. remboursement)' : 'Note (ex. magasin, vêtement)'}" value="${esc(dr.note)}" aria-label="Note"><input class="inp qk-date" id="q-date" type="date" min="${iso(p0)}" max="${iso(budgetPeriod(0).last)}" value="${esc(dr.date)}" aria-label="Date"></div>
       <button class="btn primary block press" data-act="q-save">Enregistrer</button>
     </div>`);
   setTimeout(() => { const a = $('#q-amt'); if(a && !dr.amt) a.focus(); }, 80);
@@ -4574,7 +4574,7 @@ function sheetDatesList(){
       <select data-pi="${i}" data-pf="month" aria-label="Mois ${i+1}">${months(p.month)}</select>
       <input data-pi="${i}" data-pf="amount" inputmode="decimal" placeholder="€" value="${esc(p.amount)}" aria-label="Montant ${i+1}">
       ${s.parts.length > 1 ? `<button class="prm press" data-prm="${i}" aria-label="Retirer cette date">${ic('close',2.4)}</button>` : '<span></span>'}
-      <div class="prow2"><input class="plabel" data-pi="${i}" data-pf="label" maxlength="30" placeholder="Pour qui / quoi (ex. Hugo)" value="${esc(p.label)}"></div>
+      <div class="prow2"><input class="plabel" data-pi="${i}" data-pf="label" maxlength="30" placeholder="Pour qui / quoi (ex. un prénom)" value="${esc(p.label)}"></div>
     </div>`).join('')}
     <div class="parts-foot">${s.parts.length < 40 ? '<button class="textbtn press" data-act="part-add" style="padding:6px 0">+ Ajouter une date</button>' : '<span></span>'}<span class="num">Total par an <b>${eur(partsTotal())}</b></span></div></div>
     <p class="hint" style="margin:6px 0 0">Chaque date revient tous les ans avec son montant. Le budget de chaque mois compte le vrai montant de ses dates.</p>`;
