@@ -90,6 +90,14 @@ const { chromium } = require('playwright'); const fs=require('fs'); const D=JSON
       const amt=sum(planColumns(1).cols, c=>sum(c.r.cur.filter(x=>x.l.id===v.id),x=>x.a)), base1=(()=>{ state.actuals={}; reset(); return sum(planColumns(1).cols, c=>sum(c.r.cur.filter(x=>x.l.id===v.id),x=>x.a)); })();
       chk(Math.abs(amt-base1*1.3)<0.05, `ligne variable : moyenne du réel non appliquée (${amt} au lieu de ${base1*1.3})`); }
     state.lines=base; state.actuals={}; state.meta.start=null; reset(); }
+  // achats notés (bouton « + ») : ils s'additionnent ; pendant le mois seul un dépassement compte, le reste non dépensé au bilan de fin de mois
+  { const L=base.find(l=>l.kind==='expense' && l.freq==='monthly' && isActive(l)); if(L){ state.lines=base; const T0=Date.now()-5000; state.meta.start={sav:2000,debt:0,at:T0}; state.actuals={}; reset(); const s0=startPoint().sav;
+    const p0=iso(budgetPeriod(0).start), p1=iso(budgetPeriod(-1).start), e=(id,per,a,at)=>({id,per,line:L.id,kind:'expense',label:'achat',amount:a,plan:100,date:per,by:'x',at:T0+at});
+    state.actuals={e1:e('e1',p0,30,1), e2:e('e2',p0,50,2)}; reset(); chk(Math.abs(startPoint().sav-s0)<0.01, `achats : 80 € sur 100 € en cours de mois devraient laisser la réserve à ${s0}, pas ${startPoint().sav}`);
+    state.actuals={e1:e('e1',p0,70,1), e2:e('e2',p0,50,2)}; reset(); chk(Math.abs(startPoint().sav-(s0-20))<0.01, `achats : un dépassement de 20 € devrait compter tout de suite (${startPoint().sav})`);
+    state.actuals={e1:e('e1',p1,30,1), e2:e('e2',p1,50,2)}; reset(); chk(Math.abs(startPoint().sav-(s0+20))<0.01, `achats : mois fini à 80 € sur 100 €, +20 € pour la réserve (${startPoint().sav})`);
+    const R=monthReal(-1); chk(R.n===2 && Math.abs(R.exp+20)<0.01 && Math.abs(R.gap-20)<0.01, `achats : réalisé du mois passé incohérent ${JSON.stringify(R)}`);
+    state.actuals={}; state.meta.start=null; reset(); } }
   // garder chaque ligne : le reste baisse exactement de son montant mensuel (quand il n'y a pas d'alerte)
   state.lines=base; state.meta.start=null; reset(); const MP0=monthPlan(0);
   if(MP0.MI.key==='serre'){ const r0=moisTotals(MP0,'tout').rest;

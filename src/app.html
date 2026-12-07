@@ -51,9 +51,13 @@ input,select{font:inherit;color:inherit}
 .main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:6px calc(104px + env(safe-area-inset-bottom,0px));max-width:1180px}
 .side{display:none}
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border-top:.5px solid var(--sep);
-  padding:6px max(10px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));display:grid;grid-template-columns:repeat(4,1fr);align-items:center}
+  padding:6px max(10px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));display:grid;grid-template-columns:repeat(5,1fr);align-items:center}
 .tab{display:flex;flex-direction:column;align-items:center;gap:3px;padding:4px 0;font-size:10.5px;font-weight:500;color:var(--fg2);text-decoration:none;letter-spacing:.01em}
 .tab svg{width:25px;height:25px}
+.tab-add{background:none;border:0;padding:0;display:flex;justify-content:center}.tab-add i{display:grid;place-items:center;width:54px;height:54px;margin-top:-22px;border-radius:50%;background:var(--accent);color:#fff;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 45%,transparent),0 0 0 4px var(--bg)}.tab-add i svg{width:28px;height:28px}
+.q-amt{display:flex;align-items:baseline;justify-content:center;gap:4px;margin:6px 0 10px}.q-amt input{width:7ch;border:0;background:none;text-align:right;font-size:44px;font-weight:700;color:var(--fg);outline:none}.q-amt span{font-size:30px;color:var(--fg2);font-weight:600}
+.q-lines{margin:6px 0 8px}.q-lines .chip[aria-pressed="true"]{background:var(--accent)!important;color:#fff!important;opacity:1!important}.q-x{border:1.5px dashed var(--sep)!important}
+.qe-l{display:flex;flex-direction:column;border-radius:12px;background:var(--fill);padding:4px 10px}.qe-r{display:grid;grid-template-columns:58px minmax(0,1fr) auto 30px;gap:8px;align-items:center;padding:6px 0;border-top:.5px solid var(--sep);font-size:14px}.qe-r:first-child{border-top:0}.qe-r span{color:var(--fg2);font-size:12.5px}.qe-r b:first-of-type{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.qe-tot b{font-weight:700!important}.qe-r .prm{width:28px;height:28px}
 .tab[aria-current="page"]{color:var(--accent)}
 .tab-add{justify-self:center;width:52px;height:52px;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 40%,transparent);margin-top:-14px}
 .tab-add svg{width:26px;height:26px}
@@ -857,6 +861,7 @@ img.avatar{object-fit:cover;background:var(--fill)}
 <div id="app">
   <aside class="side" aria-label="Navigation">
     <div class="brand"><span class="brand-mark" data-ic="logo"></span><span id="side-name">Bud Jet</span></div>
+    <button class="side-add press" data-act="quick"><span data-ic="plus"></span>Noter une dépense</button>
     <nav class="nav" id="nav"></nav>
     <div class="side-foot">
       <span class="sync" id="sync-side"><i></i><span>Connexion…</span></span>
@@ -1777,6 +1782,7 @@ function renderNav(){
   $('#nav').innerHTML = [...ROUTES, {id:'foyer',label:'Réglages',icon:'gear'}].map(r=>`<a href="#${r.id}" ${navOn(r.id)?'aria-current="page"':''}>${ic(r.icon)}<span>${r.label}</span>${r.id==='foyer' && unreadCount() ? `<em class="nbadge">${unreadCount()}</em>` : ''}</a>`).join('');
   const mb = document.querySelector('.ph .m-only'); if(mb){ mb.classList.toggle('dotted', unreadCount() > 0); }
   const t = ROUTES.map(r=>`<a class="tab press" href="#${r.id}" ${navOn(r.id)?'aria-current="page"':''}>${ic(r.icon)}<span>${r.label}</span></a>`);
+  t.splice(2, 0, `<button class="tab tab-add press" data-act="quick" aria-label="Noter une dépense ou une rentrée"><i>${ic('plus', 2.6)}</i></button>`);
   $('#tabbar').innerHTML = t.join('');
   const fb = !!(F && state.hid); const n = (state.meta.members||[]).length;
   const s = state.mode==='error' ? ['error','Synchronisation interrompue'] : state.slow ? ['slow','Connexion lente…']
@@ -2102,9 +2108,9 @@ function detHTML(det, k, close){
 }
 /** Le réalisé d'un mois : écarts encodés (rentrées et dépenses) par rapport au budget. */
 function monthReal(off){
-  const A = Object.values(state.actuals || {}).filter(a => a.per === iso(budgetPeriod(off).start));
-  const inc = sum(A.filter(a => a.kind === 'income'), a => (+a.amount || 0) - (+a.plan || 0)), exp = sum(A.filter(a => a.kind !== 'income'), a => (+a.amount || 0) - (+a.plan || 0));
-  return { n: A.length, inc, exp, gap: inc - exp, ids: A.map(a => a.id) };
+  const k = iso(budgetPeriod(off).start), G = actualGroups().filter(g => g.per === k);
+  const inc = sum(G.filter(g => g.kind === 'income'), g => g.real - g.plan), exp = sum(G.filter(g => g.kind !== 'income'), g => g.real - g.plan);
+  return { n: sum(G, g => g.docs.length), inc, exp, gap: sum(G, g => g.gap), ids: G.flatMap(g => g.docs.map(a => a.id)), open: G.some(g => g.open) };
 }
 let impactCache = { k:'', v:{} };
 /** Effet de l'écart d'un mois sur les mois suivants : on refait le plan sans cet écart et on compare (reste par mois, réserve en fin d'année, mode). */
@@ -2888,6 +2894,21 @@ const actualsOf = per => { const k = iso(per.start), A = Object.values(state.act
   return { byLine: Object.fromEntries(A.filter(a => a.line).map(a => [a.line, a])), extras: A.filter(a => !a.line).sort((x, y) => (x.date || '') < (y.date || '') ? -1 : 1) }; };
 /** Écart d'un encodage : positif = argent en plus (il va dans la réserve), négatif = en moins (repris à la réserve). */
 const actualGap = a => a.kind === 'income' ? (+a.amount || 0) - (+a.plan || 0) : (+a.plan || 0) - (+a.amount || 0);
+/** Un achat noté (bouton « + ») : rattaché à une ligne, avec sa date. Un montant réel unique (Mon mois) n'a pas de date. */
+const isEntry = a => !!a.line && !!a.date;
+/** Le réalisé regroupé : pour chaque ligne d'un mois, son montant réel (montant unique ou somme des achats notés) ; plus les ajouts.
+ *  Bilan en fin de mois pour les achats : pendant le mois, seul un dépassement (ou une rentrée en plus) compte tout de suite ;
+ *  ce qui n'est pas encore dépensé n'est compté qu'une fois le mois fini. */
+function actualGroups(){
+  const cur = iso(budgetPeriod(0).start), G = {};
+  Object.values(state.actuals || {}).forEach(a => { const k = a.line ? `${a.per}|${a.line}` : `x|${a.id}`; (G[k] = G[k] || []).push(a); });
+  return Object.values(G).map(A => { const a0 = A[0], line = a0.line || null, kind = a0.kind === 'income' ? 'income' : 'expense', entries = A.filter(isEntry).sort((x, y) => x.date < y.date ? -1 : 1), ov = A.find(a => !isEntry(a)) || null;
+    const plan = Math.max(0, ...A.map(a => +a.plan || 0)), over = a0.per < cur; let real, gap;
+    if(!line){ real = +a0.amount || 0; gap = actualGap(a0); }
+    else if(entries.length){ real = sum(entries, a => +a.amount || 0); const g = kind === 'income' ? real - plan : plan - real; gap = over ? g : (kind === 'income' ? Math.max(0, g) : Math.min(0, g)); }
+    else { real = +ov.amount || 0; gap = actualGap(ov); }
+    return { per: a0.per, line, kind, plan, real, gap, entries, ov: entries.length ? null : ov, docs: A, at: Math.max(...A.map(a => +a.at || 0)), open: !over && entries.length > 0, extra: line ? null : a0 }; });
+}
 let ROLLING = false, rollCache = { k:'', v:null };
 /** La réserve aujourd'hui : celle déclarée, avancée mois après mois en suivant le plan depuis le jour de la déclaration,
  *  plus les écarts du réalisé encodés depuis. Sans déclaration, la réserve part de 0. */
@@ -2898,14 +2919,14 @@ const startPoint = () => { const s0 = startRaw(); if(ROLLING) return s0;
     try { let n = 0; while(n < 24 && iso(budgetPeriod(n).start) < cur) n++;
       if(n > 0){ const SQ = engineSeq(planZero(), 25), B = SQ.hs[n - 1].B; sav = Math.max(0, B); debt = Math.max(0, -B); } }
     finally { ROLLING = false; TODAY_AT = null; } }
-  const gap = sum(Object.values(state.actuals || {}).filter(a => (+a.at || 0) > at), actualGap);
+  const gap = sum(actualGroups().filter(g => g.at > at), g => g.gap);
   const v = { ...s0, sav, debt, gap };
   if(Math.abs(gap) >= 0.5){ const net = sav - debt + gap; v.sav = Math.max(0, net); v.debt = Math.max(0, -net); }
   rollCache = { k, v }; return v; };
 /** Montant prévu d'une ligne variable mensuelle : la moyenne du réel, dès 2 mois encodés. */
-const effLine = l => { if(!l.variable || l.freq !== 'monthly') return l;
-  const A = Object.values(state.actuals || {}).filter(a => a.line === l.id && +a.plan > 0); if(A.length < 2) return l;
-  const f = sum(A, a => +a.amount / +a.plan) / A.length; return { ...l, amount: Math.round(+l.amount * f * 100) / 100 }; };
+const effLine = l => { if(!l.variable || l.freq !== 'monthly' || !Object.keys(state.actuals || {}).length) return l;
+  const cur = iso(budgetPeriod(0).start), A = actualGroups().filter(g => g.line === l.id && g.plan > 0 && (g.ov || g.per < cur)); if(A.length < 2) return l;
+  const f = sum(A, g => g.real / g.plan) / A.length; return { ...l, amount: Math.round(+l.amount * f * 100) / 100 }; };
 const keepsInSerre = l => l.keep === true || (l.keep !== false && l.cat === 'epargne' && lineHas(l, ['pension']));
 /** Envie : dépense souple (loisirs, vacances, cadeaux…), mensuelle ou à date. À zéro en mode Serré, sauf si on la garde. */
 const isEnv = () => false;
@@ -3393,11 +3414,11 @@ function planItems(off){
 }
 /** Le réalisé d'un mois : chaque ligne prévue avec son montant réel (s'il est encodé), et les ajouts. */
 function realOf(off){
-  const PI = planItems(off), A = actualsOf(PI.per);
-  const rows = PI.items.map(x => ({ ...x, act: A.byLine[x.l.id] || null }));
-  Object.values(A.byLine).filter(a => !PI.items.some(x => x.l.id === a.line)).forEach(a => { const l = state.lines.find(z => z.id === a.line); if(l) rows.push({ l, kind: a.kind, plan: +a.plan || 0, d: null, act: a }); });
-  const all = [...Object.values(A.byLine), ...A.extras];
-  return { per: PI.per, rows, extras: A.extras, gap: sum(all, actualGap), n: all.length };
+  const PI = planItems(off), k = iso(PI.per.start), G = actualGroups().filter(g => g.per === k), byLine = Object.fromEntries(G.filter(g => g.line).map(g => [g.line, g]));
+  const rows = PI.items.map(x => ({ ...x, act: byLine[x.l.id] || null }));
+  G.filter(g => g.line && !PI.items.some(x => x.l.id === g.line)).forEach(g => { const l = state.lines.find(z => z.id === g.line); if(l) rows.push({ l, kind: g.kind, plan: g.plan, d: null, act: g }); });
+  const extras = G.filter(g => !g.line).map(g => g.extra).sort((x, y) => (x.date || '') < (y.date || '') ? -1 : 1);
+  return { per: PI.per, rows, extras, gap: sum(G, g => g.gap), n: sum(G, g => g.docs.length) };
 }
 /** Le plan d'actions du mois, dans l'ordre des dates. */
 /** Trésorerie du mois, compte par compte : quand l'argent arrive (rentrées datées, virements reçus) et quand il doit partir
@@ -3499,7 +3520,9 @@ function viewMois(){
   // plan d'actions
   // réalisé (mois en cours ou précédent)
   const rOff = off === 0 && state.rOff === -1 ? -1 : 0, RL = off === 0 ? realOf(rOff) : null;
-  const rRow = x => { const r = x.act, real = r ? +r.amount : null, diff = r ? (x.kind === 'income' ? real - x.plan : x.plan - real) : 0;
+  const rRow = x => { const r = x.act, real = r ? r.real : null, diff = r ? (x.kind === 'income' ? real - x.plan : x.plan - real) : 0;
+    if(r && r.open && diff > 0.5) return `<button class="rl-r press done" data-act="act-line" data-line="${esc(x.l.id)}" data-off="${rOff}"><span class="rl-t"><b>${esc(x.l.label)}</b><small>${r.entries.length} achat${r.entries.length > 1 ? 's' : ''} · ${eur(real, 0)} sur ${eur(x.plan, 0)}</small></span>
+      <span class="rl-v"><b class="num">${eur(real, 0)}</b><small>${x.kind === 'income' ? 'attendu' : 'reste'} ${eur(diff, 0)}</small></span></button>`;
     return `<button class="rl-r press${r ? ' done' : ''}" data-act="act-line" data-line="${esc(x.l.id)}" data-off="${rOff}"><span class="rl-t"><b>${esc(x.l.label)}</b><small>${x.d ? `${x.d.getDate()} ${MONTHS[x.d.getMonth()]} · ` : ''}prévu ${eur(x.plan, 0)}</small></span>
       <span class="rl-v">${r ? `<b class="num">${eur(real, 0)}</b>${Math.abs(diff) >= 0.5 ? `<small class="${diff > 0 ? 'in' : 'out'}">${diff > 0 ? '+' : '−'}${eur(Math.abs(diff), 0)}</small>` : '<small>comme prévu</small>'}` : '<span class="rl-add">modifier</span>'}</span></button>`; };
   const xRow = a => `<button class="rl-r press done" data-act="act-extra" data-id="${esc(a.id)}" data-off="${rOff}"><span class="rl-t"><b>${esc(a.label || 'Sans nom')}</b><small>${a.date ? `${+a.date.slice(8)} ${MONTHS[+a.date.slice(5, 7) - 1]} · ` : ''}ajouté${a.who && multi ? ` · ${esc(firstName(a.who))}` : ''}</small></span>
@@ -3508,7 +3531,7 @@ function viewMois(){
     const g = RL.gap;
     return `<section class="card rl"><div class="rl-h"><h2>Réalisé</h2><div class="seg rl-seg" role="group" aria-label="Mois du réalisé"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${rOff === -1 ? 0 : 100}%)"></span><button data-act="roff" data-k="-1" aria-pressed="${rOff === -1}">${MONTHS_CAP(budgetPeriod(-1).month)}</button><button data-act="roff" data-k="0" aria-pressed="${rOff === 0}">${MONTHS_CAP(budgetPeriod(0).month)}</button></div></div>
       <p class="rl-sum">${RL.n ? `${RL.n} montant${RL.n > 1 ? 's' : ''} encodé${RL.n > 1 ? 's' : ''} · écart <b class="${g >= 0 ? 'in' : 'out'}">${g >= 0 ? '+' : '−'}${eur(Math.abs(g), 0)}</b> ${g >= 0.5 ? 'qui va dans la réserve' : g <= -0.5 ? 'repris à la réserve' : ''}` : 'Rien d\'encodé : l\'appli suppose que tout s\'est passé comme prévu.'}<span class="muted small"> Les mois suivants sont recalculés avec cet écart.</span></p>
-      <button class="btn tint block press" data-act="act-new" data-off="${rOff}">${ic('plus', 2.4)}Ajouter une dépense ou une rentrée</button>
+      <button class="btn tint block press" data-act="quick" data-date="${rOff === -1 ? iso(budgetPeriod(-1).last) : ''}">${ic('plus', 2.4)}Noter une dépense ou une rentrée</button>
       ${RL.extras.length ? `<div class="rl-g"><span class="td-gt">Ajouts</span>${RL.extras.map(xRow).join('')}</div>` : ''}
       ${[['Rentrées prévues', inc], ['Dépenses prévues', exp]].filter(([, L]) => L.length).map(([t, L]) => { const n = L.filter(x => x.act).length;
         return `<details class="rl-g rl-d"${L.length <= 8 ? ' open' : ''}><summary><span class="td-gt">${t}</span><span class="muted small">${L.length} ligne${L.length > 1 ? 's' : ''}${n ? ` · ${n} encodée${n > 1 ? 's' : ''}` : ''}</span>${ic('chev', 2.2)}</summary>${L.map(rRow).join('')}</details>`; }).join('')}</section>`; })() : '';
@@ -3537,12 +3560,55 @@ function viewMois(){
 /** Fiche d'encodage : montant réel d'une ligne prévue. */
 function openActLine(lineId, off){
   const RL = realOf(off), x = RL.rows.find(r => r.l.id === lineId); if(!x) return;
-  const r = x.act;
+  const g = x.act, E = g ? g.entries : [], r = g ? g.ov : null, inc = x.kind === 'income';
+  const fmtD = d => `${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`;
+  const list = E.length ? `<div class="qe-l">${E.map(a => `<div class="qe-r"><span>${fmtD(a.date)}</span><b>${esc(a.label || (inc ? 'Rentrée' : 'Achat'))}</b><b class="num">${eur(+a.amount, 2)}</b><button class="prm press" data-act="act-del" data-id="${esc(a.id)}" data-keep="1" data-line="${esc(lineId)}" data-off="${off}" aria-label="Supprimer">${ic('close', 2.4)}</button></div>`).join('')}
+    <div class="qe-r qe-tot"><span></span><b>Total</b><b class="num">${eur(g.real, 2)}</b><span></span></div></div>
+    <p class="jet-text" style="margin:0">${g.open ? `${inc ? 'Encore attendu' : 'Il reste'} <b>${eur(Math.max(0, inc ? g.real - x.plan : x.plan - g.real) , 0)}</b> sur ${eur(x.plan, 0)}. ${inc ? '' : 'Ce qui ne sera pas dépensé ira dans la réserve à la fin du mois.'}` : (inc ? g.real - x.plan : x.plan - g.real) >= 0 ? `Écart : +${eur(Math.abs(x.plan - g.real), 0)} pour la réserve.` : `Dépassement : ${eur(Math.abs(x.plan - g.real), 0)} repris à la réserve.`}</p>` : '';
   jetPanelRaw(`<h2 class="jet-title">${esc(x.l.label)}</h2>
     <p class="jet-text">${MONTHS_CAP(budgetPeriod(off).month)} · prévu ${eur(x.plan, 2)}${x.l.variable && x.l.freq === 'monthly' ? ' · montant variable : dès 2 mois encodés, les mois suivants prévoient la moyenne du réel' : ''}</p>
-    <div class="sd-f"><label>Montant réel<small>${x.kind === 'income' ? 'Ce qui est vraiment rentré' : 'Ce qui a vraiment été payé'}</small><input class="inp" id="act-amt" inputmode="decimal" value="${r ? +r.amount : Math.round(x.plan * 100) / 100}"></label></div>
-    <button class="btn primary block press" data-act="act-save" data-line="${esc(lineId)}" data-off="${off}">Enregistrer</button>
-    <div class="act-alt"><button class="btn gray press" data-act="act-zero" data-line="${esc(lineId)}" data-off="${off}">${x.kind === 'income' ? "N'est pas rentré" : "N'a pas eu lieu"}</button>${r ? `<button class="btn gray press" data-act="act-del" data-id="${esc(r.id)}">Remettre le prévu</button>` : ''}</div>`);
+    ${list}
+    <button class="btn ${E.length ? 'primary' : 'tint'} block press" data-act="quick" data-line="${esc(lineId)}" data-off="${off}">${ic('plus', 2.4)}${inc ? 'Noter une rentrée' : 'Noter un achat'}</button>
+    ${E.length ? '' : `<div class="sd-f"><label>Ou le montant réel du mois<small>${inc ? 'Ce qui est vraiment rentré' : 'Ce qui a vraiment été payé'}</small><input class="inp" id="act-amt" inputmode="decimal" value="${r ? +r.amount : Math.round(x.plan * 100) / 100}"></label></div>
+    <button class="btn gray block press" data-act="act-save" data-line="${esc(lineId)}" data-off="${off}">Enregistrer ce montant</button>
+    <div class="act-alt"><button class="btn gray press" data-act="act-zero" data-line="${esc(lineId)}" data-off="${off}">${inc ? "N'est pas rentré" : "N'a pas eu lieu"}</button>${r ? `<button class="btn gray press" data-act="act-del" data-id="${esc(r.id)}">Remettre le prévu</button>` : ''}</div>`}`);
+}
+/** Bouton central : noter une dépense ou une rentrée réelle. D'abord le montant, puis la ligne (enveloppes les plus utilisées d'abord). */
+function quickLines(kind){
+  const P = planItems(0).items.filter(x => x.kind === kind), plan = Object.fromEntries(P.map(x => [x.l.id, x.plan]));
+  const used = {}; Object.values(state.actuals || {}).forEach(a => { if(isEntry(a)) used[a.line] = (used[a.line] || 0) + 1; });
+  const L = state.lines.filter(l => l.kind === kind && isActive(l) && !l.example && l.cat !== 'epargne');
+  const score = l => (used[l.id] || 0) * 1000 + (isFlex(l) || l.variable ? 500 : 0) + (plan[l.id] ? 100 : 0) + (l.freq === 'monthly' || l.freq === 'weekly' ? 50 : 0);
+  return L.sort((a, b) => score(b) - score(a) || byLabel(a, b));
+}
+function openQuick(o = {}){
+  const dr = state.qk = { kind: 'expense', line: '', amt: '', note: '', date: iso(today0()), ...(state.qk && o.keep ? state.qk : {}), ...o };
+  if(dr.line){ const l = state.lines.find(z => z.id === dr.line); if(l) dr.kind = l.kind; }
+  const L = quickLines(dr.kind), top = L.slice(0, 9), inc = dr.kind === 'income', p0 = budgetPeriod(-1).start;
+  jetPanelRaw(`<h2 class="jet-title">${inc ? 'Noter une rentrée' : 'Noter une dépense'}</h2>
+    <div class="seg" role="group" aria-label="Type" style="margin-bottom:6px;width:100%"><span class="seg-ind" style="width:calc((100% - 4px)/2);transform:translateX(${inc ? 100 : 0}%)"></span><button data-act="q-kind" data-k="expense" aria-pressed="${!inc}">Dépense</button><button data-act="q-kind" data-k="income" aria-pressed="${inc}">Rentrée</button></div>
+    <div class="q-amt"><input id="q-amt" inputmode="decimal" placeholder="0" value="${esc(dr.amt)}" aria-label="Montant"><span>€</span></div>
+    <span class="flabel">${inc ? 'Quelle rentrée ?' : 'Dans quel budget ?'}</span>
+    <div class="chips q-lines">${top.map(l => `<button class="chip press" data-act="q-line" data-id="${esc(l.id)}" aria-pressed="${dr.line === l.id}">${esc(l.label)}</button>`).join('')}
+      <button class="chip press q-x" data-act="q-line" data-id="x" aria-pressed="${dr.line === 'x'}">${inc ? 'Autre rentrée (pas au budget)' : 'Imprévu (pas au budget)'}</button></div>
+    ${L.length > top.length ? `<select class="inp" id="q-all" aria-label="Autre ligne"><option value="">Autre ligne du budget…</option>${L.slice(top.length).map(l => `<option value="${esc(l.id)}"${dr.line === l.id ? ' selected' : ''}>${esc(l.label)}</option>`).join('')}</select>` : ''}
+    <div class="sd-f"><label>Note<small>Pour savoir ce que c'est (facultatif)</small><input class="inp" id="q-note" maxlength="60" placeholder="${inc ? 'ex. remboursement mutuelle' : 'ex. Zara, pull Hugo'}" value="${esc(dr.note)}"></label>
+      <label>Date<input class="inp" id="q-date" type="date" min="${iso(p0)}" max="${iso(budgetPeriod(0).last)}" value="${esc(dr.date)}"></label></div>
+    <button class="btn primary block press" data-act="q-save">Enregistrer</button>`);
+  setTimeout(() => { const a = $('#q-amt'); if(a && !dr.amt) a.focus(); }, 60);
+  const sel = $('#q-all'); if(sel) sel.addEventListener('change', () => { state.qk.line = sel.value; document.querySelectorAll('.q-lines .chip').forEach(c => c.setAttribute('aria-pressed', 'false')); });
+}
+const qkGrab = () => { const q = state.qk || {}; q.amt = $('#q-amt')?.value ?? q.amt; q.note = $('#q-note')?.value ?? q.note; q.date = $('#q-date')?.value || q.date; return q; };
+async function quickSave(){
+  const q = qkGrab(), amt = parseAmount(q.amt || ''); if(!(amt > 0)){ toast('Indique un montant'); $('#q-amt')?.focus(); return; }
+  if(!q.line){ toast('Choisis le budget concerné, ou « Imprévu »'); return; }
+  const d = validDate(q.date) ? parseDate(q.date) : today0(), off = d < budgetPeriod(0).start ? -1 : 0, per = budgetPeriod(off), by = state.user ? state.user.uid : 'local', at = Date.now();
+  if(q.line === 'x'){ await Store.saveActual({ id: `${iso(per.start)}_x${uid()}`, per: iso(per.start), kind: q.kind, label: (q.note || '').trim().slice(0, 60) || (q.kind === 'income' ? 'Rentrée' : 'Dépense imprévue'), amount: Math.round(amt * 100) / 100, plan: 0, date: iso(d), who: '', by, at }); }
+  else { const l = state.lines.find(z => z.id === q.line); if(!l) return; const it = planItems(off).items.find(x => x.l.id === l.id);
+    await Store.saveActual({ id: `${iso(per.start)}_e${uid()}`, per: iso(per.start), line: l.id, kind: l.kind === 'income' ? 'income' : 'expense', label: (q.note || '').trim().slice(0, 60), amount: Math.round(amt * 100) / 100, plan: Math.round((it ? it.plan : 0) * 100) / 100, date: iso(d), by, at }); }
+  const l = state.lines.find(z => z.id === q.line), g = l ? actualGroups().find(x => x.line === l.id && x.per === iso(per.start)) : null;
+  state.qk = null; closeSheet();
+  toast(g ? `${l.label} : ${eur(g.real, 0)} sur ${eur(g.plan, 0)}${g.plan - g.real > 0.5 && l.kind !== 'income' ? ` · reste ${eur(g.plan - g.real, 0)}` : g.real - g.plan > 0.5 && l.kind !== 'income' ? ` · dépassé de ${eur(g.real - g.plan, 0)}` : ''}` : 'Enregistré : le budget est recalculé');
 }
 /** Fiche d'encodage : rentrée ou dépense ajoutée (pas prévue au budget). */
 function openActExtra(id, off){
@@ -4766,7 +4832,11 @@ document.addEventListener('click', async e => {
       const old = d.id ? state.actuals[d.id] : null;
       closeSheet(); await Store.saveActual({ id, per: iso(per.start), kind: d.k === 'income' ? 'income' : 'expense', label: ($('#act-label')?.value || '').trim().slice(0, 60) || (d.k === 'income' ? 'Rentrée' : 'Dépense'), amount: Math.round(amt * 100) / 100, plan: 0, date: dt, who: w, by: state.user ? state.user.uid : 'local', at: old ? old.at : Date.now() });
       toast('Enregistré : le budget des mois suivants est recalculé'); return; }
-    case 'act-del': closeSheet(); await Store.removeActual(d.id); toast('Retiré : le budget est recalculé'); return;
+    case 'act-del': if(d.keep){ await Store.removeActual(d.id); openActLine(d.line, +d.off); toast('Achat supprimé'); return; } closeSheet(); await Store.removeActual(d.id); toast('Retiré : le budget est recalculé'); return;
+    case 'quick': openQuick(d.line ? { line: d.line, date: +d.off === -1 ? iso(budgetPeriod(-1).last) : iso(today0()) } : d.date ? { date: d.date } : {}); return;
+    case 'q-kind': { const q = qkGrab(); openQuick({ ...q, kind: d.k, line: '', keep: true }); return; }
+    case 'q-line': { qkGrab(); state.qk.line = d.id; document.querySelectorAll('.q-lines .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.id === d.id))); const s2 = $('#q-all'); if(s2) s2.value = ''; return; }
+    case 'q-save': await quickSave(); return;
     case 'sd-place': { const a = +d.amt || 0, st0 = state.meta.start || {}; if(a < 1) return; const sv = { ...st0, sav: Math.max(0, (+st0.sav || 0) - a), debt: +st0.debt || 0, at: Date.now() };
       await Store.saveStart(sv); toast(`Réserve mise à jour : ${eur(sv.sav, 0)}`); return; }
     case 'nets-save': { const v = id => Math.max(0, Math.round(parseAmount($(id)?.value || '0') || 0)), U = people().length >= 2 ? people() : ['all'], ps = {}, cl = {};
